@@ -32,3 +32,19 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+@keyframes armpSlideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-armp-progress {
+  transform-origin: left center;
+  animation-name: armpSlideProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}

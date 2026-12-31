@@ -11,7 +11,9 @@ import {
   FileText,
   Mail,
   MapPin,
+  Pause,
   Phone,
+  Play,
   PlayCircle,
   QrCode,
   Search,
@@ -51,7 +53,7 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
   const [slides, setSlides] = useState<MediaAsset[]>([]);
   const [officialPhotos, setOfficialPhotos] = useState<MediaAsset[]>([]);
   const [galleryPreview, setGalleryPreview] = useState<MediaAsset[]>([]);
-  const [carouselCfg, setCarouselCfg] = useState<CarouselSettings>({ autoPlayEnabled: true, intervalSeconds: 6 });
+  const [carouselCfg, setCarouselCfg] = useState<CarouselSettings>({ autoPlayEnabled: true, intervalSeconds: 5 });
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [recentCatalog, setRecentCatalog] = useState<CatalogItem[]>([]);
@@ -74,7 +76,8 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
       .then((json) => {
         if (json.settings) setCarouselCfg(json.settings);
         const allItems: MediaAsset[] = json.items ?? [];
-        setSlides(json.carousel ?? []);
+        const carouselList: MediaAsset[] = json.carousel ?? [];
+        setSlides(carouselList.length > 0 ? carouselList : allItems.filter((m) => m.collection === 'ARMP_OFFICIEL').slice(0, 6));
         setOfficialPhotos(allItems.filter((m) => m.collection === 'ARMP_OFFICIEL').slice(0, 6));
         setGalleryPreview(allItems.filter((m) => m.collection === 'CONTENU_LOCAL').slice(0, 4));
       })
@@ -93,15 +96,23 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
       .catch(() => {});
   }, []);
 
-  // Carousel autoplay
+  const intervalSec = Math.max(3, Math.min(30, carouselCfg.intervalSeconds || 5));
+
+  // Keep activeSlide in bounds when slide count changes
+  useEffect(() => {
+    if (slides.length > 0 && activeSlide >= slides.length) {
+      setActiveSlide(0);
+    }
+  }, [slides.length, activeSlide]);
+
+  // Carousel autoplay (always runs automatically unless user explicitly clicks Pause)
   useEffect(() => {
     if (!carouselCfg.autoPlayEnabled || isPaused || slides.length <= 1) return;
-    const ms = Math.max(3, Math.min(30, carouselCfg.intervalSeconds || 6)) * 1000;
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % slides.length);
-    }, ms);
-    return () => clearInterval(timer);
-  }, [carouselCfg.autoPlayEnabled, carouselCfg.intervalSeconds, isPaused, slides.length]);
+    }, intervalSec * 1000);
+    return () => window.clearInterval(timer);
+  }, [carouselCfg.autoPlayEnabled, intervalSec, isPaused, slides.length]);
 
   const currentSlide = slides[activeSlide] ?? null;
   const filteredPubs =
@@ -234,19 +245,46 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
               </div>
             </div>
 
-            {/* Right Real Official ARMP RDC Photo Carousel */}
-            <div
-              className="lg:col-span-7 relative aspect-[16/10] sm:aspect-[16/10] lg:min-h-[430px] rounded-2xl overflow-hidden bg-[#0A1745] border border-white/15 shadow-2xl group"
-              onMouseEnter={() => setIsPaused(true)}
-              onMouseLeave={() => setIsPaused(false)}
-            >
-              <img
-                src={currentSlide?.imageUrl || '/assets/armp/armp_pm_suminwa_2026_04_1.png'}
-                alt={currentSlide?.title || 'S.E. Madame Judith Suminwa Tuluka et la Direction Générale de l’ARMP RDC'}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-top transition-opacity duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#040D2F]/95 via-[#040D2F]/35 to-transparent" />
+            {/* Right Real Official ARMP RDC Auto-Rotating Photo Carousel */}
+            <div className="lg:col-span-7 relative aspect-[16/10] sm:aspect-[16/10] lg:min-h-[430px] rounded-2xl overflow-hidden bg-[#0A1745] border border-white/15 shadow-2xl group">
+              {/* Preloaded stacked slides with smooth cross-fade + subtle zoom */}
+              {slides.length > 0 ? (
+                slides.map((slide, idx) => {
+                  const isActive = idx === activeSlide;
+                  return (
+                    <img
+                      key={slide.id}
+                      src={slide.imageUrl}
+                      alt={slide.title}
+                      referrerPolicy="no-referrer"
+                      aria-hidden={!isActive}
+                      className={`absolute inset-0 w-full h-full object-cover object-top transition-all duration-1000 ease-in-out ${
+                        isActive ? 'opacity-100 scale-100 z-0' : 'opacity-0 scale-105 pointer-events-none z-0'
+                      }`}
+                    />
+                  );
+                })
+              ) : (
+                <img
+                  src="/assets/armp/armp_pm_suminwa_2026_04_1.png"
+                  alt="S.E. Madame Judith Suminwa Tuluka et la Direction Générale de l’ARMP RDC"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover object-top z-0"
+                />
+              )}
+
+              {/* Smooth auto-advance gold progress bar */}
+              {slides.length > 1 && carouselCfg.autoPlayEnabled && !isPaused && (
+                <div className="absolute top-0 left-0 right-0 h-[3px] bg-white/20 z-20">
+                  <div
+                    key={`${activeSlide}-${slides.length}-${intervalSec}`}
+                    className="h-full bg-[#F2C94C] animate-armp-progress"
+                    style={{ animationDuration: `${intervalSec}s` }}
+                  />
+                </div>
+              )}
+
+              <div className="absolute inset-0 bg-gradient-to-t from-[#040D2F]/95 via-[#040D2F]/35 to-transparent z-10 pointer-events-none" />
 
               {slides.length > 1 && (
                 <>
@@ -254,7 +292,7 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
                     type="button"
                     aria-label="Diapositive précédente"
                     onClick={() => setActiveSlide((prev) => (prev - 1 + slides.length) % slides.length)}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#040D2F]/70 border border-white/20 hover:bg-[#F2C94C] hover:text-[#040D2F] text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#040D2F]/70 border border-white/20 hover:bg-[#F2C94C] hover:text-[#040D2F] text-white flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
@@ -262,14 +300,14 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
                     type="button"
                     aria-label="Diapositive suivante"
                     onClick={() => setActiveSlide((prev) => (prev + 1) % slides.length)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#040D2F]/70 border border-white/20 hover:bg-[#F2C94C] hover:text-[#040D2F] text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#040D2F]/70 border border-white/20 hover:bg-[#F2C94C] hover:text-[#040D2F] text-white flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
                 </>
               )}
 
-              <div className="absolute bottom-0 left-0 right-0 p-5 sm:p-6 text-white space-y-2">
+              <div className="absolute bottom-0 left-0 right-0 z-20 p-5 sm:p-6 text-white space-y-2">
                 <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-bold">
                   <span className="inline-flex items-center gap-1.5 uppercase tracking-[0.12em] text-[#F2C94C]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#F2C94C]" />
@@ -310,18 +348,28 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, 
                     )}
                   </div>
                   {slides.length > 1 && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {slides.map((s, idx) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          aria-label={`Aller à la diapositive ${idx + 1}`}
-                          onClick={() => setActiveSlide(idx)}
-                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                            idx === activeSlide ? 'w-7 bg-[#F2C94C]' : 'w-2 bg-white/40 hover:bg-white/75'
-                          }`}
-                        />
-                      ))}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={isPaused ? 'Reprendre le défilement automatique' : 'Mettre en pause le défilement'}
+                        onClick={() => setIsPaused((p) => !p)}
+                        className="w-7 h-7 rounded-full bg-white/15 hover:bg-[#F2C94C] hover:text-[#040D2F] text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {slides.map((s, idx) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            aria-label={`Aller à la diapositive ${idx + 1}`}
+                            onClick={() => setActiveSlide(idx)}
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                              idx === activeSlide ? 'w-7 bg-[#F2C94C]' : 'w-2 bg-white/40 hover:bg-white/75'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
