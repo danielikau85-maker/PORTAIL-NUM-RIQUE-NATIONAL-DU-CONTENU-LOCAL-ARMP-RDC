@@ -1,0 +1,6 @@
+{
+  "name": "Portail Contenu Local – ARMP RDC",
+  "description": "Portail numérique national du contenu local rattaché à l'ARMP RDC pour le registre des entreprises, les déclarations par contrat, le contrôle, le suivi TRACK et le tableau de bord national.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
