@@ -125,6 +125,10 @@ export const companies = pgTable(
     technicalCapacity: text('technical_capacity').default(''),
     equipmentSummary: text('equipment_summary').default(''),
     referencesSummary: text('references_summary').default(''),
+    legalRepName: text('legal_rep_name').default(''),
+    legalRepTitle: text('legal_rep_title').default(''),
+    productionCapacity: text('production_capacity').default(''),
+    productsServices: text('products_services').default(''),
     verificationStatus: text('verification_status').default('SOUMISE').notNull(), // BROUILLON | SOUMISE | EN_VERIFICATION | COMPLEMENT_REQUIS | VERIFIEE | REJETEE
     verificationNote: text('verification_note').default(''),
     verifiedByUserId: integer('verified_by_user_id').references(() => users.id),
@@ -261,8 +265,13 @@ export const localContentDeclarations = pgTable('local_content_declarations', {
   localSubcontractorsCount: integer('local_subcontractors_count').default(0).notNull(),
   skillsTransferSummary: text('skills_transfer_summary').default(''),
   observations: text('observations').default(''),
+  congoleseParticipationPct: numeric('congolese_participation_pct', { precision: 5, scale: 2 }).default('0'),
+  localPurchasesDetail: text('local_purchases_detail').default(''),
+  receiptNumber: text('receipt_number').default(''),
+  isDraft: boolean('is_draft').default(false).notNull(),
   status: text('status').default('SOUMISE').notNull(), // BROUILLON | SOUMISE | CONTROLEE | VALIDEE
   submittedAt: timestamp('submitted_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 export const localContentCommitments = pgTable('local_content_commitments', {
@@ -528,3 +537,110 @@ export const contactMessages = pgTable('contact_messages', {
   status: text('status').default('NOUVEAU').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 9. Additive Modernization Tables (Photothèque ARMP, Galerie Contenu Local, Carrousel, Catalogue Marchés, Curation Imports, Accusés)
+export const mediaAssets = pgTable(
+  'media_assets',
+  {
+    id: serial('id').primaryKey(),
+    collection: text('collection').notNull(), // ARMP_OFFICIEL | CONTENU_LOCAL
+    sourceType: text('source_type').default('ILLUSTRATIF').notNull(), // OFFICIEL_ARMP | ILLUSTRATIF | PREUVE_DOCUMENTAIRE
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    caption: text('caption').default('').notNull(),
+    imageUrl: text('image_url').notNull(),
+    sourceName: text('source_name').default('').notNull(),
+    sourceUrl: text('source_url').default(''),
+    credit: text('credit').default('').notNull(),
+    photoDate: text('photo_date').default(''),
+    provinceId: integer('province_id').references(() => provinces.id),
+    sectorId: integer('sector_id').references(() => sectors.id),
+    isCarousel: boolean('is_carousel').default(false).notNull(),
+    displayOrder: integer('display_order').default(10).notNull(),
+    isPublished: boolean('is_published').default(true).notNull(),
+    uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('media_collection_idx').on(table.collection),
+    index('media_carousel_idx').on(table.isCarousel),
+  ],
+);
+
+export const carouselSettings = pgTable('carousel_settings', {
+  id: serial('id').primaryKey(),
+  autoPlayEnabled: boolean('auto_play_enabled').default(true).notNull(),
+  intervalSeconds: integer('interval_seconds').default(6).notNull(),
+  updatedByUserId: integer('updated_by_user_id').references(() => users.id),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const procurementCatalog = pgTable(
+  'procurement_catalog',
+  {
+    id: serial('id').primaryKey(),
+    reference: text('reference').notNull().unique(),
+    title: text('title').notNull(),
+    contractingAuthority: text('contracting_authority').notNull(),
+    awardeeName: text('awardee_name').default(''),
+    marketType: text('market_type').notNull(), // TRAVAUX | FOURNITURES | SERVICES | PRESTATIONS_INTELLECTUELLES | PPP
+    documentedStatus: text('documented_status').notNull(), // APPEL_OFFRES | ATTRIBUTION | CONTRAT_SIGNE | EN_EXECUTION | AVENANT | PV | PPP | RAPPORT | DECISION
+    provinceId: integer('province_id').references(() => provinces.id),
+    sectorId: integer('sector_id').references(() => sectors.id),
+    publishedDate: text('published_date').notNull(),
+    publishedAmountUsd: numeric('published_amount_usd', { precision: 16, scale: 2 }), // Null unless officially published
+    summary: text('summary').default(''),
+    pdfFileName: text('pdf_file_name').default(''),
+    pdfBase64: text('pdf_base64').default(''),
+    officialSourceUrl: text('official_source_url').default(''),
+    isIllustrative: boolean('is_illustrative').default(true).notNull(),
+    isPublished: boolean('is_published').default(true).notNull(),
+    createdByUserId: integer('created_by_user_id').references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('catalog_status_idx').on(table.documentedStatus),
+    index('catalog_province_idx').on(table.provinceId),
+    index('catalog_sector_idx').on(table.sectorId),
+  ],
+);
+
+export const contentImports = pgTable(
+  'content_imports',
+  {
+    id: serial('id').primaryKey(),
+    sourcePlatform: text('source_platform').default('armp-rdc.cd').notNull(),
+    sourceUrl: text('source_url').default('').notNull(),
+    dedupHash: text('dedup_hash').notNull().unique(),
+    contentType: text('content_type').notNull(), // MARCHE | ACTUALITE | COMMUNIQUE | PHOTO | TEXTE_LEGAL
+    title: text('title').notNull(),
+    summary: text('summary').default('').notNull(),
+    publishedDate: text('published_date').default(''),
+    rawPayloadJson: text('raw_payload_json').default('{}').notNull(),
+    status: text('status').default('IMPORTE').notNull(), // IMPORTE | EN_VERIFICATION | VALIDE | PUBLIE | ARCHIVE | ERREUR
+    reviewNote: text('review_note').default(''),
+    errorDetail: text('error_detail').default(''),
+    reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id),
+    reviewedAt: timestamp('reviewed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('imports_status_idx').on(table.status)],
+);
+
+export const declarationReceipts = pgTable('declaration_receipts', {
+  id: serial('id').primaryKey(),
+  receiptNumber: text('receipt_number').notNull().unique(),
+  caseId: integer('case_id')
+    .notNull()
+    .references(() => localContentCases.id, { onDelete: 'cascade' }),
+  declarationId: integer('declaration_id')
+    .notNull()
+    .references(() => localContentDeclarations.id, { onDelete: 'cascade' }),
+  trackingNumber: text('tracking_number').notNull(),
+  issuedToName: text('issued_to_name').notNull(),
+  institutionName: text('institution_name').notNull(),
+  sha256Signature: text('sha256_signature').notNull(),
+  issuedAt: timestamp('issued_at').defaultNow().notNull(),
+});
+

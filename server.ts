@@ -37,9 +37,20 @@ import {
   opportunities,
   portalPublications,
   contactMessages,
+  declarationReceipts,
 } from './src/db/schema.ts';
 import { ensureSeedData } from './src/db/seed.ts';
-import { hasRole, isStaffRole, requireAnyRole, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { ensureModernizationSeed } from './src/db/seed-modernization.ts';
+import { registerModernizationRoutes } from './server-modernization.ts';
+import {
+  hasRole,
+  isAuditorOnly,
+  isDecisionRole,
+  isStaffRole,
+  requireAnyRole,
+  requireAuth,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -71,6 +82,7 @@ function checkRateLimit(key: string, maxPerMin: number): boolean {
 app.use('/api', async (_req, _res, next) => {
   try {
     await ensureSeedData();
+    await ensureModernizationSeed();
   } catch (err) {
     console.error('Seed check error:', err);
   }
@@ -143,7 +155,10 @@ async function addTrackingEvent(params: {
 }
 
 async function canAccessCase(user: NonNullable<AuthRequest['portalUser']>, caseRow: typeof localContentCases.$inferSelect): Promise<boolean> {
-  if (hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'DECISION_AUTHORITY')) return true;
+  if (hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'AUDITOR')) return true;
+  if (hasRole(user, 'PROVINCIAL_ADMIN')) {
+    return user.provinceId === null || caseRow.provinceId === user.provinceId;
+  }
   if (hasRole(user, 'INSTRUCTOR_AGENT', 'CONTROLLER_AGENT')) {
     return caseRow.assignedAgentId === user.id || caseRow.assignedAgentId === null;
   }
@@ -671,6 +686,13 @@ app.get('/api/companies', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.portalUser!;
     const staff = isStaffRole(user);
+    const cond = !staff
+      ? eq(companies.ownerUserId, user.id)
+      : !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'AUDITOR') &&
+          hasRole(user, 'PROVINCIAL_ADMIN') &&
+          user.provinceId
+        ? eq(companies.provinceId, user.provinceId)
+        : undefined;
     const rows = await db
       .select({
         company: companies,
@@ -680,7 +702,7 @@ app.get('/api/companies', requireAuth, async (req: AuthRequest, res) => {
       .from(companies)
       .innerJoin(provinces, eq(companies.provinceId, provinces.id))
       .innerJoin(sectors, eq(companies.sectorId, sectors.id))
-      .where(staff ? undefined : eq(companies.ownerUserId, user.id))
+      .where(cond)
       .orderBy(desc(companies.updatedAt));
 
     res.json({
@@ -709,9 +731,17 @@ const companyCreateSchema = z.object({
   technicalCapacity: z.string().max(1000).optional().default(''),
   equipmentSummary: z.string().max(1000).optional().default(''),
   referencesSummary: z.string().max(1000).optional().default(''),
+  legalRepName: z.string().max(160).optional().default(''),
+  legalRepTitle: z.string().max(120).optional().default(''),
+  productionCapacity: z.string().max(600).optional().default(''),
+  productsServices: z.string().max(800).optional().default(''),
 });
 
 app.post('/api/companies', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const parsed = companyCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Informations entreprise invalides ou incomplètes.' });
@@ -778,7 +808,7 @@ const companyVerifySchema = z.object({
 app.patch(
   '/api/companies/:id/verify',
   requireAuth,
-  requireAnyRole(['INSTRUCTOR_AGENT', 'CONTROLLER_AGENT', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
+  requireAnyRole(['PROVINCIAL_ADMIN', 'INSTRUCTOR_AGENT', 'CONTROLLER_AGENT', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
   async (req: AuthRequest, res) => {
     const id = Number(req.params.id);
     const parsed = companyVerifySchema.safeParse(req.body);
@@ -788,6 +818,20 @@ app.patch(
     }
     try {
       const user = req.portalUser!;
+      const [existingComp] = await db.select({ provinceId: companies.provinceId }).from(companies).where(eq(companies.id, id));
+      if (!existingComp) {
+        res.status(404).json({ error: 'Entreprise introuvable.' });
+        return;
+      }
+      if (
+        !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'INSTRUCTOR_AGENT', 'CONTROLLER_AGENT') &&
+        hasRole(user, 'PROVINCIAL_ADMIN') &&
+        user.provinceId &&
+        existingComp.provinceId !== user.provinceId
+      ) {
+        res.status(403).json({ error: 'Cette entreprise ne relève pas de votre province d’affectation.' });
+        return;
+      }
       const [updated] = await db
         .update(companies)
         .set({
@@ -869,6 +913,10 @@ const institutionCreateSchema = z.object({
 });
 
 app.post('/api/institutions', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const parsed = institutionCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Informations institution invalides.' });
@@ -952,7 +1000,13 @@ app.get('/api/cases', requireAuth, async (req: AuthRequest, res) => {
       if (allowedCompIds.length) ownConds.push(inArray(localContentCases.companyId, allowedCompIds));
       scopeFilters.push(or(...ownConds));
     } else if (
-      !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'DECISION_AUTHORITY') &&
+      !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'AUDITOR') &&
+      hasRole(user, 'PROVINCIAL_ADMIN') &&
+      user.provinceId
+    ) {
+      scopeFilters.push(eq(localContentCases.provinceId, user.provinceId));
+    } else if (
+      !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'AUDITOR', 'PROVINCIAL_ADMIN') &&
       hasRole(user, 'INSTRUCTOR_AGENT', 'CONTROLLER_AGENT')
     ) {
       scopeFilters.push(or(eq(localContentCases.assignedAgentId, user.id), sql`${localContentCases.assignedAgentId} IS NULL`));
@@ -1131,6 +1185,10 @@ const openCaseSchema = z.object({
 
 app.post('/api/cases', requireAuth, async (req: AuthRequest, res) => {
   const user = req.portalUser!;
+  if (isAuditorOnly(user)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const parsed = openCaseSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Données d’ouverture de dossier invalides.' });
@@ -1143,16 +1201,27 @@ app.post('/api/cases', requireAuth, async (req: AuthRequest, res) => {
       res.status(404).json({ error: 'Institution introuvable.' });
       return;
     }
-    if (inst.ownerUserId !== user.id && !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN')) {
+    if (inst.ownerUserId !== user.id && !hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'PROVINCIAL_ADMIN')) {
       res.status(403).json({ error: 'Vous ne pouvez ouvrir un dossier que pour votre propre institution.' });
       return;
     }
 
     const [prov] = await db.select().from(provinces).where(eq(provinces.id, parsed.data.provinceId));
     const provCode = prov?.code ?? 'RDC';
-    const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
     const year = new Date().getFullYear();
-    const trackingNumber = `CL-RDC-${year}-${provCode}-${randSuffix}`;
+    const [{ count: existingCount }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(localContentCases)
+      .where(eq(localContentCases.provinceId, parsed.data.provinceId));
+    let seqCandidate = existingCount + 1;
+    let trackingNumber = `ARMP-CL-${year}-${provCode}-${String(seqCandidate).padStart(6, '0')}`;
+    const [dupTrack] = await db
+      .select({ id: localContentCases.id })
+      .from(localContentCases)
+      .where(eq(localContentCases.trackingNumber, trackingNumber));
+    if (dupTrack) {
+      trackingNumber = `ARMP-CL-${year}-${provCode}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
     const publicQrToken = `qr-${crypto.randomBytes(10).toString('hex')}`;
 
     const [ctr] = await db
@@ -1227,11 +1296,18 @@ const declarationSchema = z.object({
   subcontractingAmountUsd: z.coerce.number().min(0).default(0),
   localSuppliersCount: z.coerce.number().int().min(0).default(0),
   localSubcontractorsCount: z.coerce.number().int().min(0).default(0),
+  congoleseParticipationPct: z.coerce.number().min(0).max(100).default(0),
+  localPurchasesDetail: z.string().max(1500).optional().default(''),
   skillsTransferSummary: z.string().max(1500).optional().default(''),
   observations: z.string().max(1500).optional().default(''),
+  isDraft: z.boolean().optional().default(false),
 });
 
 app.post('/api/cases/:id/declarations', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const parsed = declarationSchema.safeParse(req.body);
   if (!Number.isFinite(id) || !parsed.success) {
@@ -1259,6 +1335,10 @@ app.post('/api/cases/:id/declarations', requireAuth, async (req: AuthRequest, re
       .limit(1);
 
     const nextVersion = (existing[0]?.version ?? 0) + 1;
+    const isDraft = Boolean(parsed.data.isDraft);
+    const year = new Date().getFullYear();
+    const receiptNumber = isDraft ? '' : `ARMP-REC-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
     const [decl] = await db
       .insert(localContentDeclarations)
       .values({
@@ -1274,52 +1354,97 @@ app.post('/api/cases/:id/declarations', requireAuth, async (req: AuthRequest, re
         subcontractingAmountUsd: parsed.data.subcontractingAmountUsd.toFixed(2),
         localSuppliersCount: parsed.data.localSuppliersCount,
         localSubcontractorsCount: parsed.data.localSubcontractorsCount,
+        congoleseParticipationPct: parsed.data.congoleseParticipationPct.toFixed(2),
+        localPurchasesDetail: parsed.data.localPurchasesDetail,
         skillsTransferSummary: parsed.data.skillsTransferSummary,
         observations: parsed.data.observations,
-        status: 'SOUMISE',
+        receiptNumber,
+        isDraft,
+        status: isDraft ? 'BROUILLON' : 'SOUMISE',
       })
       .returning();
 
-    await db
-      .update(localContentCases)
-      .set({ status: 'DECLARATION_SOUMISE', dataMaturity: 'DECLAREE', updatedAt: new Date() })
-      .where(eq(localContentCases.id, id));
+    let receipt = null;
+    if (isDraft) {
+      if (['OUVERT', 'DECLARATION_EN_PREPARATION'].includes(caseRow.status)) {
+        await db
+          .update(localContentCases)
+          .set({ status: 'DECLARATION_EN_PREPARATION', updatedAt: new Date() })
+          .where(eq(localContentCases.id, id));
+      }
+      await writeAudit({
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'DECLARATION_DRAFT_SAVED',
+        entityType: 'local_content_declarations',
+        entityId: decl.id,
+        metadata: { caseId: id, version: nextVersion },
+      });
+    } else {
+      const [inst] = await db.select({ name: institutions.name }).from(institutions).where(eq(institutions.id, caseRow.institutionId));
+      const sigPayload = `${receiptNumber}|${caseRow.trackingNumber}|${decl.id}|${nextVersion}|${user.email}|${new Date().toISOString()}`;
+      const sha256Signature = crypto.createHash('sha256').update(sigPayload).digest('hex');
 
-    await addTrackingEvent({
-      caseId: id,
-      trackingNumber: caseRow.trackingNumber,
-      actorUserId: user.id,
-      actorLabel: 'Autorité déclarante',
-      eventType: 'DECLARATION',
-      publicLabel: `Dépôt de la déclaration de contenu local (version ${nextVersion})`,
-      isPublicSafe: true,
-    });
+      const [createdReceipt] = await db
+        .insert(declarationReceipts)
+        .values({
+          receiptNumber,
+          caseId: id,
+          declarationId: decl.id,
+          trackingNumber: caseRow.trackingNumber,
+          issuedToName: user.fullName || user.email,
+          institutionName: inst?.name ?? 'Institution déclarante',
+          sha256Signature,
+        })
+        .returning();
+      receipt = createdReceipt;
 
-    await notifyUser({
-      userId: caseRow.assignedAgentId,
-      caseId: id,
-      title: 'Nouvelle déclaration soumise',
-      message: `Le dossier ${caseRow.trackingNumber} a reçu la déclaration v${nextVersion}.`,
-    });
+      await db
+        .update(localContentCases)
+        .set({ status: 'DECLARATION_SOUMISE', dataMaturity: 'DECLAREE', updatedAt: new Date() })
+        .where(eq(localContentCases.id, id));
 
-    await writeAudit({
-      actorUserId: user.id,
-      actorEmail: user.email,
-      action: 'DECLARATION_SUBMITTED',
-      entityType: 'local_content_declarations',
-      entityId: decl.id,
-      metadata: { caseId: id, version: nextVersion },
-    });
+      await addTrackingEvent({
+        caseId: id,
+        trackingNumber: caseRow.trackingNumber,
+        actorUserId: user.id,
+        actorLabel: 'Autorité déclarante',
+        eventType: 'DECLARATION',
+        publicLabel: `Dépôt officiel de la déclaration de contenu local (version ${nextVersion})`,
+        internalDetail: `Accusé ${receiptNumber}`,
+        isPublicSafe: true,
+      });
 
-    res.status(201).json({ declaration: decl });
+      await notifyUser({
+        userId: caseRow.assignedAgentId,
+        caseId: id,
+        title: 'Nouvelle déclaration soumise',
+        message: `Le dossier ${caseRow.trackingNumber} a reçu la déclaration v${nextVersion} (accusé ${receiptNumber}).`,
+      });
+
+      await writeAudit({
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'DECLARATION_SUBMITTED',
+        entityType: 'local_content_declarations',
+        entityId: decl.id,
+        metadata: { caseId: id, version: nextVersion, receiptNumber },
+      });
+    }
+
+    res.status(201).json({ declaration: decl, receipt });
   } catch (error) {
     console.error('Submit declaration error:', error);
-    res.status(500).json({ error: 'Impossible de soumettre la déclaration.' });
+    res.status(500).json({ error: 'Impossible d’enregistrer la déclaration.' });
   }
 });
 
 // Add commitment, supplier, subcontractor, training
 app.post('/api/cases/:id/commitments', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const schema = z.object({
     category: z.enum(['EMPLOI_NATIONAL', 'FORMATION', 'APPROVISIONNEMENT', 'SOUS_TRAITANCE', 'TRANSFERT_COMPETENCES']),
@@ -1343,6 +1468,10 @@ app.post('/api/cases/:id/commitments', requireAuth, async (req: AuthRequest, res
 });
 
 app.post('/api/cases/:id/suppliers', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const schema = z.object({
     supplierName: z.string().min(2).max(180),
@@ -1375,6 +1504,10 @@ app.post('/api/cases/:id/suppliers', requireAuth, async (req: AuthRequest, res) 
 });
 
 app.post('/api/cases/:id/subcontractors', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const schema = z.object({
     subcontractorName: z.string().min(2).max(180),
@@ -1406,6 +1539,10 @@ app.post('/api/cases/:id/subcontractors', requireAuth, async (req: AuthRequest, 
 });
 
 app.post('/api/cases/:id/training', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const schema = z.object({
     title: z.string().min(3).max(200),
@@ -1446,6 +1583,10 @@ const uploadDocSchema = z.object({
 });
 
 app.post('/api/cases/:id/documents', requireAuth, async (req: AuthRequest, res) => {
+  if (isAuditorOnly(req.portalUser)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const id = Number(req.params.id);
   const parsed = uploadDocSchema.safeParse(req.body);
   if (!Number.isFinite(id) || !parsed.success) {
@@ -1544,6 +1685,10 @@ app.post('/api/cases/:id/reviews', requireAuth, async (req: AuthRequest, res) =>
     return;
   }
   const user = req.portalUser!;
+  if (isAuditorOnly(user)) {
+    res.status(403).json({ error: 'Compte auditeur en lecture seule.' });
+    return;
+  }
   const [caseRow] = await db.select().from(localContentCases).where(eq(localContentCases.id, id));
   if (!caseRow || !(await canAccessCase(user, caseRow))) {
     res.status(403).json({ error: 'Accès refusé.' });
@@ -1615,7 +1760,7 @@ app.post('/api/cases/:id/reviews', requireAuth, async (req: AuthRequest, res) =>
 app.post(
   '/api/cases/:id/inspections',
   requireAuth,
-  requireAnyRole(['CONTROLLER_AGENT', 'INSTRUCTOR_AGENT', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
+  requireAnyRole(['PROVINCIAL_ADMIN', 'CONTROLLER_AGENT', 'INSTRUCTOR_AGENT', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
   async (req: AuthRequest, res) => {
     const id = Number(req.params.id);
     const schema = z.object({
@@ -1713,12 +1858,16 @@ app.post(
   },
 );
 
-// Authorized Decision (Strictly DECISION_AUTHORITY / ARMP_ADMIN / SUPER_ADMIN — instructors CANNOT decide!)
+// Authorized Decision (Strictly VALIDATION_AUTHORITY / DECISION_AUTHORITY / ARMP_ADMIN / SUPER_ADMIN — instructors & auditors CANNOT decide!)
 app.post(
   '/api/cases/:id/decisions',
   requireAuth,
-  requireAnyRole(['DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
+  requireAnyRole(['VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
   async (req: AuthRequest, res) => {
+    if (!isDecisionRole(req.portalUser)) {
+      res.status(403).json({ error: 'Seule une autorité habilitée peut rendre une décision.' });
+      return;
+    }
     const id = Number(req.params.id);
     const schema = z.object({
       decisionType: z.enum(['CONFORME', 'CONFORME_AVEC_RESERVES', 'NON_CONFORME', 'COMPLEMENT_REQUIS', 'CLOTURE', 'ARCHIVAGE']),
@@ -1808,7 +1957,7 @@ app.post(
 app.post(
   '/api/cases/:id/certifications',
   requireAuth,
-  requireAnyRole(['DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
+  requireAnyRole(['VALIDATION_AUTHORITY', 'DECISION_AUTHORITY', 'ARMP_ADMIN', 'SUPER_ADMIN']),
   async (req: AuthRequest, res) => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) {
@@ -1865,13 +2014,14 @@ app.post(
 // ADMINISTRATION ARMP
 // ============================================================
 
-app.get('/api/admin/overview', requireAuth, requireAnyRole(['ARMP_ADMIN', 'SUPER_ADMIN']), async (_req, res) => {
+app.get('/api/admin/overview', requireAuth, requireAnyRole(['ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'AUDITOR']), async (_req, res) => {
   try {
     const [userList, roleList, userRoleRows, rulesList, auditList, msgList, instList, oppList] = await Promise.all([
       db.select({
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        provinceId: users.provinceId,
         isActive: users.isActive,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,
@@ -1909,7 +2059,10 @@ app.get('/api/admin/overview', requireAuth, requireAnyRole(['ARMP_ADMIN', 'SUPER
 
 app.post('/api/admin/users/:id/roles', requireAuth, requireAnyRole(['ARMP_ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
   const userId = Number(req.params.id);
-  const schema = z.object({ roleCodes: z.array(z.string()).min(1) });
+  const schema = z.object({
+    roleCodes: z.array(z.string()).min(1),
+    provinceId: z.coerce.number().int().positive().nullable().optional(),
+  });
   const parsed = schema.safeParse(req.body);
   if (!Number.isFinite(userId) || !parsed.success) {
     res.status(400).json({ error: 'Rôles invalides.' });
@@ -1925,13 +2078,16 @@ app.post('/api/admin/users/:id/roles', requireAuth, requireAnyRole(['ARMP_ADMIN'
   for (const rId of validRoleIds) {
     await db.insert(userRoles).values({ userId, roleId: rId }).onConflictDoNothing();
   }
+  if (parsed.data.provinceId !== undefined) {
+    await db.update(users).set({ provinceId: parsed.data.provinceId }).where(eq(users.id, userId));
+  }
   await writeAudit({
     actorUserId: req.portalUser!.id,
     actorEmail: req.portalUser!.email,
     action: 'USER_ROLES_UPDATED',
     entityType: 'users',
     entityId: userId,
-    metadata: { roleCodes: parsed.data.roleCodes },
+    metadata: { roleCodes: parsed.data.roleCodes, provinceId: parsed.data.provinceId ?? null },
   });
   res.json({ ok: true });
 });
@@ -2021,6 +2177,9 @@ app.post('/api/admin/publications', requireAuth, requireAnyRole(['ARMP_ADMIN', '
     .returning();
   res.status(201).json({ publication: created });
 });
+
+// Mount additive modernization routes (photothèque, carrousel, catalogue, dashboard-v2, curation imports, receipts)
+registerModernizationRoutes(app);
 
 // ============================================================
 // VITE MIDDLEWARE (DEV) & STATIC SERVING (PROD)

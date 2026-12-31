@@ -1,29 +1,18 @@
 export const CASE_STATUS_LABELS: Record<string, string> = {
-  OUVERT: 'Ouvert',
+  OUVERT: 'Dossier ouvert',
+  DECLARATION_EN_PREPARATION: 'Déclaration en préparation',
   DECLARATION_SOUMISE: 'Déclaration soumise',
+  CONTROLE_COMPLETUDE: 'Contrôle de complétude',
   EN_INSTRUCTION: 'En instruction',
   EN_VERIFICATION: 'En vérification',
   COMPLEMENT_REQUIS: 'Complément requis',
   RAPPORT_TRANSMIS: 'Rapport transmis',
-  DECIDE_CONFORME: 'Décidé conforme',
-  DECIDE_RESERVE: 'Conforme avec réserves',
-  DECIDE_NON_CONFORME: 'Non conforme',
-  CLOTURE: 'Clôturé',
-  ARCHIVE: 'Archivé',
-};
-
-export const CASE_STATUS_TONES: Record<string, string> = {
-  OUVERT: 'text-slate-700',
-  DECLARATION_SOUMISE: 'text-[#143A68]',
-  EN_INSTRUCTION: 'text-[#143A68]',
-  EN_VERIFICATION: 'text-amber-800',
-  COMPLEMENT_REQUIS: 'text-amber-800',
-  RAPPORT_TRANSMIS: 'text-[#143A68]',
-  DECIDE_CONFORME: 'text-emerald-800',
-  DECIDE_RESERVE: 'text-amber-800',
-  DECIDE_NON_CONFORME: 'text-red-800',
-  CLOTURE: 'text-slate-700',
-  ARCHIVE: 'text-slate-500',
+  DECIDE_CONFORME: 'Décision rendue (conforme)',
+  DECIDE_RESERVE: 'Décision rendue (avec réserves)',
+  DECIDE_NON_CONFORME: 'Décision rendue (non conforme)',
+  DECISION_RENDUE: 'Décision rendue',
+  CLOTURE: 'Dossier clôturé',
+  ARCHIVE: 'Dossier archivé',
 };
 
 export const COMPANY_STATUS_LABELS: Record<string, string> = {
@@ -39,16 +28,20 @@ export const MATURITY_LABELS: Record<string, string> = {
   DECLAREE: 'Donnée déclarée',
   CONTROLEE: 'Donnée contrôlée',
   VALIDEE: 'Donnée validée',
+  PUBLIABLE: 'Donnée publiable',
 };
 
 export const ROLE_LABELS: Record<string, string> = {
   PUBLIC_USER: 'Usager public',
   COMPANY_USER: 'Entreprise',
   INSTITUTION_USER: 'Institution publique',
+  PROVINCIAL_ADMIN: 'Administrateur provincial',
   INSTRUCTOR_AGENT: 'Agent instructeur',
   CONTROLLER_AGENT: 'Agent contrôleur',
+  VALIDATION_AUTHORITY: 'Autorité de validation',
   DECISION_AUTHORITY: 'Autorité de décision',
-  ARMP_ADMIN: 'Administrateur ARMP',
+  AUDITOR: 'Auditeur (lecture seule)',
+  ARMP_ADMIN: 'Administrateur national ARMP',
   SUPER_ADMIN: 'Super Administrateur',
 };
 
@@ -60,9 +53,62 @@ export const AUTHORITY_TYPE_LABELS: Record<string, string> = {
   ETD: 'Entité territoriale décentralisée',
 };
 
+export const MARKET_TYPE_LABELS: Record<string, string> = {
+  TRAVAUX: 'Travaux',
+  FOURNITURES: 'Fournitures',
+  SERVICES: 'Services',
+  PRESTATIONS_INTELLECTUELLES: 'Prestations intellectuelles',
+  PPP: 'Partenariat Public-Privé (PPP)',
+};
+
+export const DOCUMENTED_STATUS_LABELS: Record<string, string> = {
+  APPEL_OFFRES: 'Avis d’appel d’offres',
+  ATTRIBUTION: 'Marché attribué',
+  CONTRAT_SIGNE: 'Contrat signé',
+  EN_EXECUTION: 'En cours d’exécution',
+  AVENANT: 'Avenant publié',
+  PV: 'Procès-verbal',
+  PPP: 'Projet / contrat PPP',
+  RAPPORT: 'Rapport officiel',
+  DECISION: 'Décision officielle',
+};
+
+export const IMPORT_STATUS_LABELS: Record<string, string> = {
+  IMPORTE: 'Importé',
+  EN_VERIFICATION: 'En vérification',
+  VALIDE: 'Validé',
+  PUBLIE: 'Publié',
+  ARCHIVE: 'Archivé',
+  ERREUR: 'Erreur',
+};
+
+export const MEDIA_SOURCE_LABELS: Record<string, string> = {
+  OFFICIEL_ARMP: 'Photographie officielle ARMP',
+  ILLUSTRATIF: 'Visuel illustratif de préproduction',
+  PREUVE_DOCUMENTAIRE: 'Preuve documentaire',
+};
+
+export const GALLERY_CATEGORIES = [
+  'Entreprises congolaises',
+  'Industries locales',
+  'Agriculture & Transformation',
+  'Mines',
+  'Construction & Infrastructures',
+  'Énergie',
+  'Transport & Logistique',
+  'Fournisseurs & Sous-traitants',
+  'Formation professionnelle',
+  'Emploi des Congolais',
+  'Entrepreneuriat féminin',
+  'Jeunesse & Innovation',
+  'Transfert de compétences',
+  'Activités institutionnelles',
+];
+
 export function formatUsd(amount: number | string | null | undefined): string {
-  const num = Number(amount ?? 0);
-  if (!Number.isFinite(num)) return '0 $';
+  if (amount === null || amount === undefined || amount === '') return 'Non publié';
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return 'Non publié';
   return new Intl.NumberFormat('fr-FR', {
     style: 'currency',
     currency: 'USD',

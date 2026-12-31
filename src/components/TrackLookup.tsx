@@ -57,12 +57,14 @@ export function TrackLookup({ initialIdentifier = '' }: TrackLookupProps) {
   return (
     <div className="max-w-[1060px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-2 border-b border-[#E2E6EC] pb-6">
-        <p className="text-xs text-[#64748B]">Module E · Traçabilité publique</p>
-        <h1 className="text-3xl font-semibold text-[#0F1C2E]">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B48228]">
+          Traçabilité publique
+        </p>
+        <h1 className="text-3xl font-serif font-semibold text-[#0F1C2E]">
           Suivi public de dossier TRACK
         </h1>
         <p className="text-sm text-[#475569] leading-relaxed max-w-2xl">
-          Saisissez le numéro unique d’un dossier de contenu local ou le jeton issu de son QR code. Pour protéger le secret des affaires et les données personnelles, seules les étapes publiques validées sont affichées.
+          Saisissez le numéro unique d’un dossier (format <span className="font-mono text-[#0F1C2E]">ARMP-CL-YYYY-PROV-NNNNNN</span> ou référence historique <span className="font-mono text-[#0F1C2E]">CL-RDC-…</span>) ou le jeton issu de son QR code. Seules les étapes publiques validées sont affichées.
         </p>
       </div>
 
@@ -73,14 +75,14 @@ export function TrackLookup({ initialIdentifier = '' }: TrackLookupProps) {
             type="text"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="Ex. CL-RDC-2026-KIN-0001"
-            className="w-full pl-9 pr-3 py-2.5 text-sm font-mono bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#143A68]"
+            placeholder="Ex. ARMP-CL-2027-KIN-000001 ou CL-RDC-2026-KIN-0001"
+            className="w-full pl-9 pr-3 py-2.5 text-sm font-mono bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#0F2B5B]"
           />
         </div>
         <button
           type="submit"
           disabled={loading}
-          className="px-6 py-2.5 text-sm font-semibold text-white bg-[#143A68] hover:bg-[#0E2A4D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          className="px-6 py-2.5 text-sm font-semibold text-white bg-[#0F2B5B] hover:bg-[#0B2044] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
         >
           {loading ? 'Recherche…' : 'Vérifier le dossier'}
         </button>

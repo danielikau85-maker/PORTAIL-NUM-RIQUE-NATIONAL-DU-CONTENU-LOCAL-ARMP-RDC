@@ -12,7 +12,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
-import type { CaseSummary, PortalUser, Province, Sector } from '../types.ts';
+import type { CaseSummary, DeclarationReceipt, PortalUser, Province, Sector } from '../types.ts';
 import {
   AUTHORITY_TYPE_LABELS,
   CASE_STATUS_LABELS,
@@ -24,6 +24,7 @@ import {
   ROLE_LABELS,
 } from '../lib/domain.ts';
 import { LOCALE_OPTIONS } from '../lib/i18n.ts';
+import { AdminModernizationPanel } from './AdminModernizationPanel.tsx';
 
 interface WorkspaceShellProps {
   user: PortalUser;
@@ -47,11 +48,56 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
   const [dossier, setDossier] = useState<any | null>(null);
   const [adminData, setAdminData] = useState<any | null>(null);
 
+  const [receipts, setReceipts] = useState<DeclarationReceipt[]>([]);
+  const [verifyDraft, setVerifyDraft] = useState<{ id: number; name: string; status: string; note: string } | null>(null);
+
   const isAdmin = user.roles.some((r) => ['ARMP_ADMIN', 'SUPER_ADMIN'].includes(r));
-  const isStaff = user.roles.some((r) =>
-    ['ARMP_ADMIN', 'SUPER_ADMIN', 'DECISION_AUTHORITY', 'INSTRUCTOR_AGENT', 'CONTROLLER_AGENT'].includes(r),
+  const isAuditorOnly =
+    user.roles.includes('AUDITOR') &&
+    !user.roles.some((r) =>
+      [
+        'ARMP_ADMIN',
+        'SUPER_ADMIN',
+        'PROVINCIAL_ADMIN',
+        'VALIDATION_AUTHORITY',
+        'DECISION_AUTHORITY',
+        'INSTRUCTOR_AGENT',
+        'CONTROLLER_AGENT',
+      ].includes(r),
+    );
+  const canViewAdmin = user.roles.some((r) =>
+    ['ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'AUDITOR'].includes(r),
   );
-  const canDecide = user.roles.some((r) => ['ARMP_ADMIN', 'SUPER_ADMIN', 'DECISION_AUTHORITY'].includes(r));
+  const isStaff = user.roles.some((r) =>
+    [
+      'ARMP_ADMIN',
+      'SUPER_ADMIN',
+      'PROVINCIAL_ADMIN',
+      'VALIDATION_AUTHORITY',
+      'DECISION_AUTHORITY',
+      'INSTRUCTOR_AGENT',
+      'CONTROLLER_AGENT',
+      'AUDITOR',
+    ].includes(r),
+  );
+  const canVerify =
+    !isAuditorOnly &&
+    user.roles.some((r) =>
+      [
+        'ARMP_ADMIN',
+        'SUPER_ADMIN',
+        'PROVINCIAL_ADMIN',
+        'VALIDATION_AUTHORITY',
+        'DECISION_AUTHORITY',
+        'INSTRUCTOR_AGENT',
+        'CONTROLLER_AGENT',
+      ].includes(r),
+    );
+  const canDecide =
+    !isAuditorOnly &&
+    user.roles.some((r) =>
+      ['ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY'].includes(r),
+    );
 
   const showMsg = (tone: 'ok' | 'err', text: string) => {
     setFeedback({ tone, text });
@@ -70,18 +116,21 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
       if (iRes.ok) setInstitutions((await iRes.json()).institutions ?? []);
       if (caRes.ok) setCases((await caRes.json()).cases ?? []);
       if (nRes.ok) setNotifications((await nRes.json()).notifications ?? []);
-      if (isAdmin) {
+      if (canViewAdmin) {
         const aRes = await authFetch('/api/admin/overview');
         if (aRes.ok) setAdminData(await aRes.json());
       }
     } catch {
       showMsg('err', 'Impossible de charger les données de votre espace.');
     }
-  }, [isAdmin]);
+  }, [canViewAdmin]);
 
   const loadDossier = useCallback(async (id: number) => {
     try {
-      const res = await authFetch(`/api/cases/${id}`);
+      const [res, recRes] = await Promise.all([
+        authFetch(`/api/cases/${id}`),
+        authFetch(`/api/cases/${id}/receipts`),
+      ]);
       const json = await res.json();
       if (!res.ok) {
         showMsg('err', json.error ?? 'Impossible de charger ce dossier.');
@@ -89,6 +138,10 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
       }
       setDossier(json.dossier);
       setSelectedCaseId(id);
+      if (recRes.ok) {
+        const rj = await recRes.json();
+        setReceipts(rj.receipts ?? []);
+      }
     } catch {
       showMsg('err', 'Erreur lors du chargement du dossier.');
     }
@@ -115,6 +168,10 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
     technicalCapacity: '',
     equipmentSummary: '',
     referencesSummary: '',
+    legalRepName: '',
+    legalRepTitle: '',
+    productionCapacity: '',
+    productsServices: '',
   });
 
   const [instForm, setInstForm] = useState({
@@ -152,6 +209,8 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
     subcontractingAmountUsd: '0',
     localSuppliersCount: '0',
     localSubcontractorsCount: '0',
+    congoleseParticipationPct: '0',
+    localPurchasesDetail: '',
     skillsTransferSummary: '',
     observations: '',
   });
@@ -186,16 +245,22 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
     onUserUpdated();
   };
 
-  const verifyCompany = async (id: number, verificationStatus: string) => {
-    const note = window.prompt('Motif de vérification / observation (obligatoire) :');
-    if (!note || note.trim().length < 3) return;
-    const res = await authFetch(`/api/companies/${id}/verify`, {
+  const confirmVerifyCompany = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!verifyDraft || verifyDraft.note.trim().length < 3) {
+      return showMsg('err', 'Veuillez renseigner un motif d’au moins 3 caractères.');
+    }
+    const res = await authFetch(`/api/companies/${verifyDraft.id}/verify`, {
       method: 'PATCH',
-      body: JSON.stringify({ verificationStatus, verificationNote: note.trim() }),
+      body: JSON.stringify({
+        verificationStatus: verifyDraft.status,
+        verificationNote: verifyDraft.note.trim(),
+      }),
     });
     const json = await res.json();
     if (!res.ok) return showMsg('err', json.error ?? 'Échec.');
     showMsg('ok', 'Statut de vérification mis à jour.');
+    setVerifyDraft(null);
     loadWorkspaceData();
   };
 
@@ -226,16 +291,20 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
     loadDossier(json.case.id);
   };
 
-  const submitDeclaration = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitDeclaration = async (isDraft: boolean) => {
     if (!selectedCaseId) return;
     const res = await authFetch(`/api/cases/${selectedCaseId}/declarations`, {
       method: 'POST',
-      body: JSON.stringify(declForm),
+      body: JSON.stringify({ ...declForm, isDraft }),
     });
     const json = await res.json();
     if (!res.ok) return showMsg('err', json.error ?? 'Échec.');
-    showMsg('ok', 'Déclaration de contenu local transmise.');
+    showMsg(
+      'ok',
+      isDraft
+        ? 'Brouillon de déclaration sauvegardé.'
+        : `Déclaration soumise officiellement (accusé ${json.receipt?.receiptNumber ?? 'généré'}).`,
+    );
     await loadDossier(selectedCaseId);
     loadWorkspaceData();
   };
@@ -375,7 +444,7 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
     { id: 'companies', label: 'Entreprises', icon: Building2, show: true },
     { id: 'institutions', label: 'Institutions', icon: Landmark, show: true },
     { id: 'notifications', label: `Notifications${unreadCount ? ` (${unreadCount})` : ''}`, icon: Bell, show: true },
-    { id: 'admin', label: 'Administration ARMP', icon: Shield, show: isAdmin },
+    { id: 'admin', label: 'Administration ARMP', icon: Shield, show: canViewAdmin },
     { id: 'overview', label: 'Mon profil', icon: UserIcon, show: true },
   ];
 
@@ -502,7 +571,7 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
               </div>
 
               {/* Open new case form */}
-              {(institutions.length > 0 || isAdmin) && (
+              {!isAuditorOnly && (institutions.length > 0 || isAdmin) && (
                 <form onSubmit={submitOpenCase} className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4">
                   <h3 className="text-base font-semibold text-[#0F1C2E] flex items-center gap-2 font-sans">
                     <FilePlus2 className="w-4 h-4 text-[#143A68]" />
@@ -643,56 +712,114 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                 )}
               </div>
 
-              {/* Submit declaration */}
-              <form onSubmit={submitDeclaration} className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4">
-                <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans">
-                  Nouvelle déclaration de contenu local ({dossier.declarations?.length ?? 0} version(s) enregistrée(s))
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Emplois nationaux</span>
-                    <input type="number" min="0" value={declForm.localEmploymentCount} onChange={(e) => setDeclForm({ ...declForm, localEmploymentCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Cadres nationaux</span>
-                    <input type="number" min="0" value={declForm.nationalManagementCount} onChange={(e) => setDeclForm({ ...declForm, nationalManagementCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Bénéficiaires formés</span>
-                    <input type="number" min="0" value={declForm.trainingBeneficiaries} onChange={(e) => setDeclForm({ ...declForm, trainingBeneficiaries: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Heures formation</span>
-                    <input type="number" min="0" value={declForm.trainingHours} onChange={(e) => setDeclForm({ ...declForm, trainingHours: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Appro. local (USD)</span>
-                    <input type="number" min="0" value={declForm.localProcurementAmountUsd} onChange={(e) => setDeclForm({ ...declForm, localProcurementAmountUsd: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Sous-traitance (USD)</span>
-                    <input type="number" min="0" value={declForm.subcontractingAmountUsd} onChange={(e) => setDeclForm({ ...declForm, subcontractingAmountUsd: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Nb fournisseurs locaux</span>
-                    <input type="number" min="0" value={declForm.localSuppliersCount} onChange={(e) => setDeclForm({ ...declForm, localSuppliersCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#475569]">Nb sous-traitants</span>
-                    <input type="number" min="0" value={declForm.localSubcontractorsCount} onChange={(e) => setDeclForm({ ...declForm, localSubcontractorsCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
-                  </label>
+              {/* Submit declaration (draft or official with receipt) */}
+              {!isAuditorOnly && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitDeclaration(false);
+                  }}
+                  className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4"
+                >
+                  <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans">
+                    Nouvelle déclaration de contenu local ({dossier.declarations?.length ?? 0} version(s) enregistrée(s))
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Emplois nationaux</span>
+                      <input type="number" min="0" value={declForm.localEmploymentCount} onChange={(e) => setDeclForm({ ...declForm, localEmploymentCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Cadres nationaux</span>
+                      <input type="number" min="0" value={declForm.nationalManagementCount} onChange={(e) => setDeclForm({ ...declForm, nationalManagementCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Bénéficiaires formés</span>
+                      <input type="number" min="0" value={declForm.trainingBeneficiaries} onChange={(e) => setDeclForm({ ...declForm, trainingBeneficiaries: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Heures formation</span>
+                      <input type="number" min="0" value={declForm.trainingHours} onChange={(e) => setDeclForm({ ...declForm, trainingHours: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Appro. local (USD)</span>
+                      <input type="number" min="0" value={declForm.localProcurementAmountUsd} onChange={(e) => setDeclForm({ ...declForm, localProcurementAmountUsd: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Sous-traitance (USD)</span>
+                      <input type="number" min="0" value={declForm.subcontractingAmountUsd} onChange={(e) => setDeclForm({ ...declForm, subcontractingAmountUsd: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Nb fournisseurs locaux</span>
+                      <input type="number" min="0" value={declForm.localSuppliersCount} onChange={(e) => setDeclForm({ ...declForm, localSuppliersCount: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#475569]">Participation congolaise (%)</span>
+                      <input type="number" min="0" max="100" value={declForm.congoleseParticipationPct} onChange={(e) => setDeclForm({ ...declForm, congoleseParticipationPct: e.target.value })} className="w-full px-2.5 py-1.5 font-mono border border-[#CBD5E1] rounded" />
+                    </label>
+                  </div>
+                  <textarea
+                    rows={2}
+                    placeholder="Détail des achats locaux et sous-traitants…"
+                    value={declForm.localPurchasesDetail}
+                    onChange={(e) => setDeclForm({ ...declForm, localPurchasesDetail: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1] rounded-lg"
+                  />
+                  <textarea
+                    rows={2}
+                    placeholder="Synthèse du transfert de compétences et observations…"
+                    value={declForm.skillsTransferSummary}
+                    onChange={(e) => setDeclForm({ ...declForm, skillsTransferSummary: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1] rounded-lg"
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => submitDeclaration(true)}
+                      className="px-4 py-2 text-xs font-semibold text-[#0F2B5B] bg-white border border-[#0F2B5B] hover:bg-[#F8F9FB] rounded-lg cursor-pointer"
+                    >
+                      Sauvegarder en brouillon
+                    </button>
+                    <button type="submit" className="px-4 py-2 text-xs font-semibold text-white bg-[#0F2B5B] hover:bg-[#0B2044] rounded-lg cursor-pointer">
+                      Soumission officielle & accusé
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Receipts History */}
+              {receipts.length > 0 && (
+                <div className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans">Accusés de réception officiels</h3>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="text-xs font-semibold text-[#0F2B5B] hover:underline cursor-pointer"
+                    >
+                      Imprimer
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-[#E2E6EC] text-xs">
+                    {receipts.map((rec) => (
+                      <li key={rec.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <p className="font-mono font-semibold text-[#0F2B5B]">{rec.receiptNumber}</p>
+                          <p className="text-[#475569]">
+                            {rec.institutionName} · Émis à {rec.issuedToName}
+                          </p>
+                          <p className="font-mono text-[11px] text-[#64748B]">
+                            Signature SHA-256 : {rec.sha256Signature.slice(0, 20)}…
+                          </p>
+                        </div>
+                        <span className="font-mono tabular-nums text-[#64748B] whitespace-nowrap">
+                          {formatDateTimeFr(rec.issuedAt)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <textarea
-                  rows={2}
-                  placeholder="Synthèse du transfert de compétences et observations…"
-                  value={declForm.skillsTransferSummary}
-                  onChange={(e) => setDeclForm({ ...declForm, skillsTransferSummary: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-[#CBD5E1] rounded-lg"
-                />
-                <button type="submit" className="px-4 py-2 text-xs font-semibold text-white bg-[#143A68] hover:bg-[#0E2A4D] rounded-lg cursor-pointer">
-                  Soumettre la déclaration
-                </button>
-              </form>
+              )}
 
               {/* Evidence Documents */}
               <div className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4">
@@ -779,7 +906,7 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                   </ul>
                 </form>
 
-                {isStaff && (
+                {isStaff && !isAuditorOnly && (
                   <form onSubmit={submitInspection} className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-3">
                     <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans flex items-center gap-1.5">
                       <ClipboardCheck className="w-4 h-4 text-[#143A68]" />
@@ -888,7 +1015,7 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                       <th className="px-4 py-3">Identifiants</th>
                       <th className="px-4 py-3">Province</th>
                       <th className="px-4 py-3">Statut</th>
-                      {isStaff && <th className="px-4 py-3 text-right">Vérification</th>}
+                      {canVerify && <th className="px-4 py-3 text-right">Vérification</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E6EC]">
@@ -902,15 +1029,23 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                           RCCM : {c.rccm}<br />NIF : {c.nif}
                         </td>
                         <td className="px-4 py-3 text-xs text-[#334155]">{c.provinceName}</td>
-                        <td className="px-4 py-3 text-xs font-medium text-[#143A68]">
+                        <td className="px-4 py-3 text-xs font-medium text-[#0F2B5B]">
                           {COMPANY_STATUS_LABELS[c.verificationStatus] ?? c.verificationStatus}
                         </td>
-                        {isStaff && (
+                        {canVerify && (
                           <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                            <button onClick={() => verifyCompany(c.id, 'VERIFIEE')} className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer">
+                            <button
+                              type="button"
+                              onClick={() => setVerifyDraft({ id: c.id, name: c.legalName, status: 'VERIFIEE', note: '' })}
+                              className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer"
+                            >
                               Vérifier
                             </button>
-                            <button onClick={() => verifyCompany(c.id, 'COMPLEMENT_REQUIS')} className="text-xs font-semibold text-[#9C6B1F] hover:underline cursor-pointer">
+                            <button
+                              type="button"
+                              onClick={() => setVerifyDraft({ id: c.id, name: c.legalName, status: 'COMPLEMENT_REQUIS', note: '' })}
+                              className="text-xs font-semibold text-[#9C6B1F] hover:underline cursor-pointer"
+                            >
                               Complément
                             </button>
                           </td>
@@ -921,35 +1056,65 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                 </table>
               </div>
 
-              <form onSubmit={submitCompany} className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4">
-                <h3 className="text-base font-semibold text-[#0F1C2E] font-sans">Inscrire une entreprise au registre</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
-                  <input required placeholder="Raison sociale" value={compForm.legalName} onChange={(e) => setCompForm({ ...compForm, legalName: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
-                  <select value={compForm.legalForm} onChange={(e) => setCompForm({ ...compForm, legalForm: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
-                    <option value="SARL">SARL</option>
-                    <option value="SARLU">SARLU</option>
-                    <option value="SA">SA</option>
-                    <option value="SAS">SAS</option>
-                    <option value="ETS">Établissement individuel</option>
-                  </select>
-                  <input required placeholder="N° RCCM" value={compForm.rccm} onChange={(e) => setCompForm({ ...compForm, rccm: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
-                  <input required placeholder="Identification nationale" value={compForm.idNat} onChange={(e) => setCompForm({ ...compForm, idNat: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
-                  <input required placeholder="NIF" value={compForm.nif} onChange={(e) => setCompForm({ ...compForm, nif: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
-                  <input required placeholder="Ville" value={compForm.city} onChange={(e) => setCompForm({ ...compForm, city: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
-                  <input required placeholder="Adresse complète" value={compForm.address} onChange={(e) => setCompForm({ ...compForm, address: e.target.value })} className="sm:col-span-2 px-3 py-2 border border-[#CBD5E1] rounded-lg" />
-                  <select value={compForm.provinceId} onChange={(e) => setCompForm({ ...compForm, provinceId: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
-                    {provinces.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
-                  </select>
-                  <select value={compForm.sectorId} onChange={(e) => setCompForm({ ...compForm, sectorId: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
-                    {sectors.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                  </select>
-                  <input placeholder="Spécialités" value={compForm.specialties} onChange={(e) => setCompForm({ ...compForm, specialties: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
-                  <input type="number" min="0" placeholder="Effectifs" value={compForm.employeeCount} onChange={(e) => setCompForm({ ...compForm, employeeCount: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
-                </div>
-                <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-[#143A68] hover:bg-[#0E2A4D] rounded-lg cursor-pointer">
-                  Soumettre la demande d’enregistrement
-                </button>
-              </form>
+              {verifyDraft && (
+                <form onSubmit={confirmVerifyCompany} className="bg-[#F8F9FB] border border-[#0F2B5B]/30 rounded-xl p-5 space-y-3">
+                  <p className="text-sm font-semibold text-[#0F1C2E]">
+                    Vérification de « {verifyDraft.name} » → {COMPANY_STATUS_LABELS[verifyDraft.status] ?? verifyDraft.status}
+                  </p>
+                  <input
+                    required
+                    minLength={3}
+                    placeholder="Motif de vérification ou observation obligatoire…"
+                    value={verifyDraft.note}
+                    onChange={(e) => setVerifyDraft({ ...verifyDraft, note: e.target.value })}
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5E1] rounded-lg"
+                  />
+                  <div className="flex items-center gap-3">
+                    <button type="submit" className="px-4 py-1.5 text-xs font-semibold text-white bg-[#0F2B5B] rounded-md cursor-pointer">
+                      Confirmer
+                    </button>
+                    <button type="button" onClick={() => setVerifyDraft(null)} className="text-xs text-[#64748B] hover:underline cursor-pointer">
+                      Annuler
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {!isAuditorOnly && (
+                <form onSubmit={submitCompany} className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-4">
+                  <h3 className="text-base font-semibold text-[#0F1C2E] font-sans">Inscrire une entreprise au registre</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+                    <input required placeholder="Raison sociale" value={compForm.legalName} onChange={(e) => setCompForm({ ...compForm, legalName: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <select value={compForm.legalForm} onChange={(e) => setCompForm({ ...compForm, legalForm: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
+                      <option value="SARL">SARL</option>
+                      <option value="SARLU">SARLU</option>
+                      <option value="SA">SA</option>
+                      <option value="SAS">SAS</option>
+                      <option value="ETS">Établissement individuel</option>
+                    </select>
+                    <input required placeholder="N° RCCM" value={compForm.rccm} onChange={(e) => setCompForm({ ...compForm, rccm: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
+                    <input required placeholder="Identification nationale" value={compForm.idNat} onChange={(e) => setCompForm({ ...compForm, idNat: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
+                    <input required placeholder="NIF" value={compForm.nif} onChange={(e) => setCompForm({ ...compForm, nif: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
+                    <input required placeholder="Ville" value={compForm.city} onChange={(e) => setCompForm({ ...compForm, city: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <input required placeholder="Adresse complète" value={compForm.address} onChange={(e) => setCompForm({ ...compForm, address: e.target.value })} className="sm:col-span-2 px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <select value={compForm.provinceId} onChange={(e) => setCompForm({ ...compForm, provinceId: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
+                      {provinces.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                    </select>
+                    <select value={compForm.sectorId} onChange={(e) => setCompForm({ ...compForm, sectorId: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg">
+                      {sectors.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+                    </select>
+                    <input placeholder="Spécialités" value={compForm.specialties} onChange={(e) => setCompForm({ ...compForm, specialties: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <input type="number" min="0" placeholder="Effectifs" value={compForm.employeeCount} onChange={(e) => setCompForm({ ...compForm, employeeCount: e.target.value })} className="px-3 py-2 font-mono border border-[#CBD5E1] rounded-lg" />
+                    <input placeholder="Représentant légal" value={compForm.legalRepName} onChange={(e) => setCompForm({ ...compForm, legalRepName: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <input placeholder="Fonction du représentant" value={compForm.legalRepTitle} onChange={(e) => setCompForm({ ...compForm, legalRepTitle: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <input placeholder="Produits / services proposés" value={compForm.productsServices} onChange={(e) => setCompForm({ ...compForm, productsServices: e.target.value })} className="px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                    <input placeholder="Capacité de production" value={compForm.productionCapacity} onChange={(e) => setCompForm({ ...compForm, productionCapacity: e.target.value })} className="sm:col-span-2 lg:col-span-3 px-3 py-2 border border-[#CBD5E1] rounded-lg" />
+                  </div>
+                  <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-[#0F2B5B] hover:bg-[#0B2044] rounded-lg cursor-pointer">
+                    Soumettre la demande d’enregistrement
+                  </button>
+                </form>
+              )}
             </div>
           )}
 
@@ -1043,12 +1208,24 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
           )}
 
           {/* TAB: ADMIN ARMP */}
-          {tab === 'admin' && isAdmin && adminData && (
+          {tab === 'admin' && canViewAdmin && adminData && (
             <div className="space-y-8">
               <div>
-                <h2 className="text-2xl font-semibold text-[#0F1C2E]">Administration ARMP</h2>
-                <p className="text-xs text-[#64748B]">Supervision des comptes, RBAC, règles réglementaires, demandes de contact et journal d’audit.</p>
+                <h2 className="text-2xl font-serif font-semibold text-[#0F1C2E]">Administration ARMP</h2>
+                <p className="text-xs text-[#64748B]">
+                  Supervision du carrousel, de la photothèque, du catalogue des marchés, de la curation humaine, des rôles RBAC et du journal d’audit.
+                  {!isAdmin && ' (Mode consultation seule)'}
+                </p>
               </div>
+
+              <AdminModernizationPanel
+                provinces={provinces}
+                sectors={sectors}
+                users={adminData.users ?? []}
+                canWrite={isAdmin}
+                onNotify={showMsg}
+                onRefreshAdmin={loadWorkspaceData}
+              />
 
               {/* Regulatory Rules */}
               <div className="bg-white border border-[#E2E6EC] rounded-xl p-6 space-y-3">

@@ -167,8 +167,32 @@ export function isStaffRole(user: PortalUserContext | undefined): boolean {
     user,
     'ARMP_ADMIN',
     'SUPER_ADMIN',
+    'PROVINCIAL_ADMIN',
+    'VALIDATION_AUTHORITY',
     'DECISION_AUTHORITY',
     'INSTRUCTOR_AGENT',
     'CONTROLLER_AGENT',
+    'AUDITOR',
+  );
+}
+
+export function isDecisionRole(user: PortalUserContext | undefined): boolean {
+  return hasRole(user, 'ARMP_ADMIN', 'SUPER_ADMIN', 'VALIDATION_AUTHORITY', 'DECISION_AUTHORITY');
+}
+
+export function isAuditorOnly(user: PortalUserContext | undefined): boolean {
+  if (!user) return false;
+  return (
+    user.roles.includes('AUDITOR') &&
+    !hasRole(
+      user,
+      'ARMP_ADMIN',
+      'SUPER_ADMIN',
+      'PROVINCIAL_ADMIN',
+      'VALIDATION_AUTHORITY',
+      'DECISION_AUTHORITY',
+      'INSTRUCTOR_AGENT',
+      'CONTROLLER_AGENT',
+    )
   );
 }

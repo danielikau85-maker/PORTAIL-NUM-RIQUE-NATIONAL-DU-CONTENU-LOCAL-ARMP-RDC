@@ -9,6 +9,9 @@ import { PublicOpportunities } from './components/PublicOpportunities.tsx';
 import { TrackLookup } from './components/TrackLookup.tsx';
 import { NationalDashboard } from './components/NationalDashboard.tsx';
 import { WorkspaceShell } from './components/WorkspaceShell.tsx';
+import { ProcurementCatalog } from './components/ProcurementCatalog.tsx';
+import { MediaGallery } from './components/MediaGallery.tsx';
+import { InstitutionalFooter } from './components/InstitutionalFooter.tsx';
 
 export default function App() {
   const [view, setView] = useState<AppView>('public');
@@ -101,35 +104,50 @@ export default function App() {
 
   const navLinks: Array<{ id: AppView; label: string }> = [
     { id: 'public', label: 'Portail' },
+    { id: 'catalog', label: 'Marchés' },
     { id: 'registry', label: 'Entreprises' },
-    { id: 'opportunities', label: 'Opportunités' },
-    { id: 'track', label: 'Suivi TRACK' },
-    { id: 'dashboard', label: 'Tableau de bord' },
+    { id: 'gallery', label: 'Galerie' },
+    { id: 'track', label: 'TRACK' },
+    { id: 'dashboard', label: 'Statistiques' },
   ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#111827]">
-      {/* Strict 3-zone Top Bar Contract */}
+      {/* Strict 3-zone Top Bar Contract with authentic ARMP RDC logo */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E2E6EC]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#040D2F] via-[#040D2F] to-[#F2C94C]" />
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+          {/* Zone 1: Official ARMP RDC logo + Contenu Local tag */}
           <button
             onClick={() => navigate('public')}
-            className="text-base sm:text-lg font-serif font-semibold tracking-tight text-[#0F1C2E] whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-3 shrink-0 cursor-pointer text-left"
           >
-            Contenu Local · ARMP
+            <img
+              src="/assets/armp/armp_logo_official.png"
+              alt="ARMP — Autorité de Régulation des Marchés Publics"
+              className="h-9 sm:h-10 w-auto object-contain shrink-0"
+            />
+            <span className="hidden sm:block w-px h-7 bg-[#CBD5E1] shrink-0" />
+            <span className="hidden sm:block leading-tight shrink-0">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-[#B48228]">
+                Portail National
+              </span>
+              <span className="block text-xs font-bold uppercase tracking-[0.06em] text-[#040D2F] whitespace-nowrap">
+                Contenu Local
+              </span>
+            </span>
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#475569]">
+          {/* Zone 2: concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-6 text-[13px] font-semibold uppercase tracking-[0.06em] text-[#475569]">
             {navLinks.map((link) => (
               <button
                 key={link.id}
                 onClick={() => navigate(link.id)}
-                className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
+                className={`py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
                   view === link.id
-                    ? 'text-[#0F1C2E] border-[#143A68]'
-                    : 'border-transparent hover:text-[#0F1C2E]'
+                    ? 'text-[#040D2F] border-[#F2C94C]'
+                    : 'border-transparent hover:text-[#040D2F]'
                 }`}
               >
                 {link.label}
@@ -142,14 +160,14 @@ export default function App() {
             <button
               onClick={handleOpenWorkspace}
               disabled={signingIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#143A68] hover:bg-[#0E2A4D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              className="px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-white bg-[#040D2F] hover:bg-[#F2C94C] hover:text-[#040D2F] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               {portalUser ? 'Mon espace' : signingIn ? 'Connexion…' : 'Connexion'}
             </button>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label="Menu"
-              className="md:hidden p-2 text-[#334155] hover:text-[#0F1C2E] cursor-pointer"
+              className="md:hidden p-2 text-[#040D2F] cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -162,8 +180,8 @@ export default function App() {
               <button
                 key={link.id}
                 onClick={() => navigate(link.id)}
-                className={`block w-full text-left px-3 py-2 text-sm font-medium rounded-lg cursor-pointer ${
-                  view === link.id ? 'bg-[#F1F5F9] text-[#0F1C2E]' : 'text-[#475569]'
+                className={`block w-full text-left px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] rounded-lg cursor-pointer ${
+                  view === link.id ? 'bg-[#040D2F] text-white' : 'text-[#475569] hover:bg-[#F1F5F9]'
                 }`}
               >
                 {link.label}
@@ -204,6 +222,10 @@ export default function App() {
             onOpenWorkspace={handleOpenWorkspace}
             onQuickTrack={handleQuickTrack}
           />
+        ) : view === 'catalog' ? (
+          <ProcurementCatalog provinces={bootstrap.provinces} sectors={bootstrap.sectors} />
+        ) : view === 'gallery' ? (
+          <MediaGallery provinces={bootstrap.provinces} sectors={bootstrap.sectors} />
         ) : view === 'registry' ? (
           <PublicRegistry
             provinces={bootstrap.provinces}
@@ -244,31 +266,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet institutional footer */}
-      <footer className="bg-white border-t border-[#E2E6EC] mt-auto">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-xs text-[#475569]">
-          <div className="space-y-2">
-            <p className="text-sm font-serif font-semibold text-[#0F1C2E]">
-              Portail Contenu Local · ARMP RDC
-            </p>
-            <p className="leading-relaxed">
-              Service numérique spécialisé de la commande publique en République démocratique du Congo. Aucun logo officiel n’est utilisé sans vérification préalable des droits et sources institutionnelles.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <p className="font-semibold text-[#0F1C2E]">Périmètre & réserves juridiques</p>
-            <p className="leading-relaxed">
-              Respecte les compétences respectives de l’ARMP et de l’ARSP. Interopérabilité future avec SIGMAP préparée au niveau architectural sans connexion non autorisée.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <p className="font-semibold text-[#0F1C2E]">Accessibilité linguistique</p>
-            <p className="leading-relaxed">
-              Langue principale : Français. Architecture prête pour les adaptations en lingala, swahili, tshiluba et kikongo.
-            </p>
-          </div>
-        </div>
-      </footer>
+      <InstitutionalFooter onNavigate={navigate} onOpenWorkspace={handleOpenWorkspace} />
     </div>
   );
 }
