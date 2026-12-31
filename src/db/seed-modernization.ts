@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import { db } from './index.ts';
 import {
   roles,
+  users,
+  userRoles,
   provinces,
   sectors,
   mediaAssets,
@@ -16,6 +18,42 @@ let modernizedOnce = false;
 const OFFICIAL_ARMP_PHOTOS = [
   {
     category: 'Activités institutionnelles',
+    title: 'La Première Ministre Judith Suminwa Tuluka avec la Direction Générale de l’ARMP',
+    caption: 'Clôture du mois dédié aux droits de la femme à Kinshasa en présence de S.E. Madame Judith Suminwa Tuluka, Première Ministre et Autorité de Tutelle, entourée du PCA, du DG Me Claude Kayembe Mbayi, du DGA et de l’Administrateur de l’ARMP.',
+    imageUrl: '/assets/armp/armp_pm_suminwa_2026_04_1.png',
+    sourceUrl: 'https://armp-rdc.cd/larmp-cloture-le-mois-dedie-aux-droits-de-la-femme-en-presence-de-son-autorite-de-tutelle/',
+    photoDate: '2026-04-07',
+    provinceCode: 'KIN',
+    sectorCode: 'SER',
+    isCarousel: true,
+    displayOrder: 1,
+  },
+  {
+    category: 'Activités institutionnelles',
+    title: 'Remise de portrait officiel à la Première Ministre, Autorité de Tutelle de l’ARMP',
+    caption: 'Moment officiel lors de la cérémonie de clôture du mois des droits de la femme organisée par l’ARMP RDC au chapiteau La Marquise à la Gombe.',
+    imageUrl: '/assets/armp/armp_pm_suminwa_2026_04_2.png',
+    sourceUrl: 'https://armp-rdc.cd/larmp-cloture-le-mois-dedie-aux-droits-de-la-femme-en-presence-de-son-autorite-de-tutelle/',
+    photoDate: '2026-04-07',
+    provinceCode: 'KIN',
+    sectorCode: 'SER',
+    isCarousel: true,
+    displayOrder: 2,
+  },
+  {
+    category: 'Activités institutionnelles',
+    title: 'Le DG de l’ARMP reçu par le Vice-Premier Ministre, Ministre du Budget',
+    caption: 'Échanges entre S.E. Adolphe Muzito, Vice-Premier Ministre, Ministre du Budget, et Me Claude Kayembe Mbayi, Directeur Général de l’ARMP, sur l’opérationnalisation du SIGMAP.',
+    imageUrl: '/assets/armp/armp_vpm_budget_2026_04.jpg',
+    sourceUrl: 'https://armp-rdc.cd/loperationnalisation-du-systeme-integre-de-gestion-des-marches-publics-au-menu-des-echanges-entre-le-vice-premier-ministre-ministre-du-budget-et-directeur-general-de-larmp/',
+    photoDate: '2026-04-29',
+    provinceCode: 'KIN',
+    sectorCode: 'TIC',
+    isCarousel: true,
+    displayOrder: 3,
+  },
+  {
+    category: 'Activités institutionnelles',
     title: 'Projet d’édit sur la commande publique d’intérêt provincial et des ETD',
     caption: 'L’ARMP coordonne les travaux d’élaboration du projet d’édit fixant les dispositions de la commande publique d’intérêt provincial et des entités territoriales décentralisées.',
     imageUrl: '/assets/armp/armp_edit_provincial_2026_11.jpg',
@@ -24,7 +62,7 @@ const OFFICIAL_ARMP_PHOTOS = [
     provinceCode: 'KIN',
     sectorCode: 'SER',
     isCarousel: true,
-    displayOrder: 1,
+    displayOrder: 4,
   },
   {
     category: 'Activités institutionnelles',
@@ -36,7 +74,31 @@ const OFFICIAL_ARMP_PHOTOS = [
     provinceCode: 'KIN',
     sectorCode: 'TIC',
     isCarousel: true,
-    displayOrder: 2,
+    displayOrder: 5,
+  },
+  {
+    category: 'Activités institutionnelles',
+    title: 'Le DG de l’ARMP et l’APROCM autour de la Revue des Marchés Publics',
+    caption: 'Échanges entre le Directeur Général de l’ARMP, Me Claude Kayembe Mbayi, et son homologue de l’APROCM sur le programme « Debout Jeunes Congolais » (avec le portrait officiel du Chef de l’État Félix Tshisekedi).',
+    imageUrl: '/assets/armp/armp_aprocm_2026_06.jpg',
+    sourceUrl: 'https://armp-rdc.cd/le-directeur-general-de-larmp-echange-avec-son-homologue-de-lagence-pour-la-promotion-des-classes-moyennes-congolaises-aprocm/',
+    photoDate: '2026-06-11',
+    provinceCode: 'KIN',
+    sectorCode: 'SER',
+    isCarousel: false,
+    displayOrder: 6,
+  },
+  {
+    category: 'Activités institutionnelles',
+    title: '15e anniversaire de l’ARMP et de la Loi n° 10/010 sur les marchés publics',
+    caption: 'Célébration officielle des 15 ans de la création de l’ARMP et de la promulgation de la Loi relative aux marchés publics en RDC.',
+    imageUrl: '/assets/armp/armp_15ans_2025_06_2.png',
+    sourceUrl: 'https://armp-rdc.cd/larmp-celebre-un-double-evenement-le-15eme-anniversaire-de-sa-creation-et-celui-de-la-loi-relative-aux-marches-publics/',
+    photoDate: '2025-06-04',
+    provinceCode: 'KIN',
+    sectorCode: 'SER',
+    isCarousel: false,
+    displayOrder: 7,
   },
   {
     category: 'Activités institutionnelles',
@@ -47,8 +109,8 @@ const OFFICIAL_ARMP_PHOTOS = [
     photoDate: '2025-02-17',
     provinceCode: 'KIN',
     sectorCode: 'SER',
-    isCarousel: true,
-    displayOrder: 3,
+    isCarousel: false,
+    displayOrder: 8,
   },
   {
     category: 'Construction & Infrastructures',
@@ -59,8 +121,8 @@ const OFFICIAL_ARMP_PHOTOS = [
     photoDate: '2026-10-08',
     provinceCode: 'KIN',
     sectorCode: 'BTP',
-    isCarousel: true,
-    displayOrder: 4,
+    isCarousel: false,
+    displayOrder: 9,
   },
   {
     category: 'Formation professionnelle',
@@ -71,8 +133,8 @@ const OFFICIAL_ARMP_PHOTOS = [
     photoDate: '2026-12-21',
     provinceCode: 'KIN',
     sectorCode: 'SER',
-    isCarousel: true,
-    displayOrder: 5,
+    isCarousel: false,
+    displayOrder: 10,
   },
   {
     category: 'Formation professionnelle',
@@ -84,7 +146,7 @@ const OFFICIAL_ARMP_PHOTOS = [
     provinceCode: 'KIN',
     sectorCode: 'LOG',
     isCarousel: false,
-    displayOrder: 6,
+    displayOrder: 11,
   },
   {
     category: 'Formation professionnelle',
@@ -96,7 +158,7 @@ const OFFICIAL_ARMP_PHOTOS = [
     provinceCode: 'KIN',
     sectorCode: 'AGR',
     isCarousel: false,
-    displayOrder: 7,
+    displayOrder: 12,
   },
   {
     category: 'Formation professionnelle',
@@ -108,7 +170,7 @@ const OFFICIAL_ARMP_PHOTOS = [
     provinceCode: 'KIN',
     sectorCode: 'SER',
     isCarousel: false,
-    displayOrder: 8,
+    displayOrder: 13,
   },
 ];
 
@@ -423,6 +485,67 @@ export async function ensureModernizationSeed(): Promise<void> {
         isPublished: true,
       },
     ]);
+  }
+
+  // 4b. Ensure additional illustrative PPP catalog entries exist (idempotent)
+  const extraPppEntries = [
+    {
+      reference: 'EX-PPP-2026-KOC-005',
+      title: 'Contrat PPP illustratif — Modernisation logistique et plateforme portuaire',
+      contractingAuthority: 'Entité Illustrative – Infrastructures & Transport',
+      awardeeName: 'Consortium Fleuve & Port (Illustratif)',
+      marketType: 'PPP',
+      documentedStatus: 'PPP',
+      provinceId: pByCode.get('KOC') ?? null,
+      sectorId: sByCode.get('LOG') ?? null,
+      publishedDate: '2026-12-10',
+      publishedAmountUsd: null,
+      summary: 'Exemple de partenariat public-privé comportant des engagements de transfert de compétences et de sous-traitance nationale.',
+      officialSourceUrl: 'https://armp-rdc.cd/',
+      isIllustrative: true,
+      isPublished: true,
+    },
+    {
+      reference: 'EX-PPP-2026-KIN-008',
+      title: 'Projet PPP illustratif — Réseau métropolitain de fibre optique et data center public',
+      contractingAuthority: 'Entité Illustrative – Économie Numérique',
+      awardeeName: '',
+      marketType: 'PPP',
+      documentedStatus: 'PPP',
+      provinceId: pByCode.get('KIN') ?? null,
+      sectorId: sByCode.get('TIC') ?? null,
+      publishedDate: '2026-12-19',
+      publishedAmountUsd: null,
+      summary: 'Exemple de fiche projet PPP suivie pour l’emploi local des jeunes ingénieurs congolais et l’hébergement souverain.',
+      officialSourceUrl: 'https://armp-rdc.cd/',
+      isIllustrative: true,
+      isPublished: true,
+    },
+  ];
+  for (const ppp of extraPppEntries) {
+    await db.insert(procurementCatalog).values(ppp).onConflictDoNothing();
+  }
+
+  // 4c. Ensure owner bootstrap account holds SUPER_ADMIN + ARMP_ADMIN immediately in DB if already registered
+  const ownerEmails = Array.from(
+    new Set([
+      'danielikau85@gmail.com',
+      ...(process.env['ARMP_BOOTSTRAP_ADMIN_EMAILS'] ?? '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ]),
+  );
+  for (const email of ownerEmails) {
+    const [ownerRow] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (!ownerRow) continue;
+    for (const rCode of ['SUPER_ADMIN', 'ARMP_ADMIN']) {
+      const [rRow] = await db.select({ id: roles.id }).from(roles).where(eq(roles.code, rCode)).limit(1);
+      if (rRow) {
+        await db.insert(userRoles).values({ userId: ownerRow.id, roleId: rRow.id }).onConflictDoNothing();
+      }
+    }
+    await db.update(users).set({ isActive: true }).where(eq(users.id, ownerRow.id));
   }
 
   // 5. Seed one illustrative content import moderation entry

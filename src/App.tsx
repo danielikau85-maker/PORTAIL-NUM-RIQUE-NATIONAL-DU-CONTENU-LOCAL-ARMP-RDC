@@ -16,6 +16,7 @@ import { InstitutionalFooter } from './components/InstitutionalFooter.tsx';
 export default function App() {
   const [view, setView] = useState<AppView>('public');
   const [trackRef, setTrackRef] = useState('');
+  const [catalogType, setCatalogType] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null);
@@ -92,7 +93,15 @@ export default function App() {
   };
 
   const navigate = (next: AppView) => {
+    if (next === 'catalog') setCatalogType('');
     setView(next);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCatalogFiltered = (marketType: string) => {
+    setCatalogType(marketType);
+    setView('catalog');
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -102,13 +111,14 @@ export default function App() {
     navigate('track');
   };
 
-  const navLinks: Array<{ id: AppView; label: string }> = [
-    { id: 'public', label: 'Portail' },
-    { id: 'catalog', label: 'Marchés' },
-    { id: 'registry', label: 'Entreprises' },
-    { id: 'gallery', label: 'Galerie' },
-    { id: 'track', label: 'TRACK' },
-    { id: 'dashboard', label: 'Statistiques' },
+  const navLinks: Array<{ id: string; label: string; active: boolean; onClick: () => void }> = [
+    { id: 'public', label: 'Portail', active: view === 'public', onClick: () => navigate('public') },
+    { id: 'catalog', label: 'Marchés', active: view === 'catalog' && catalogType !== 'PPP', onClick: () => openCatalogFiltered('') },
+    { id: 'ppp', label: 'PPP', active: view === 'catalog' && catalogType === 'PPP', onClick: () => openCatalogFiltered('PPP') },
+    { id: 'registry', label: 'Entreprises', active: view === 'registry', onClick: () => navigate('registry') },
+    { id: 'gallery', label: 'Galerie', active: view === 'gallery', onClick: () => navigate('gallery') },
+    { id: 'track', label: 'TRACK', active: view === 'track', onClick: () => navigate('track') },
+    { id: 'dashboard', label: 'Statistiques', active: view === 'dashboard', onClick: () => navigate('dashboard') },
   ];
 
   return (
@@ -139,13 +149,13 @@ export default function App() {
           </button>
 
           {/* Zone 2: concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-[13px] font-semibold uppercase tracking-[0.06em] text-[#475569]">
+          <nav className="hidden md:flex items-center gap-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#475569]">
             {navLinks.map((link) => (
               <button
                 key={link.id}
-                onClick={() => navigate(link.id)}
+                onClick={link.onClick}
                 className={`py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
-                  view === link.id
+                  link.active
                     ? 'text-[#040D2F] border-[#F2C94C]'
                     : 'border-transparent hover:text-[#040D2F]'
                 }`}
@@ -179,9 +189,9 @@ export default function App() {
             {navLinks.map((link) => (
               <button
                 key={link.id}
-                onClick={() => navigate(link.id)}
+                onClick={link.onClick}
                 className={`block w-full text-left px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] rounded-lg cursor-pointer ${
-                  view === link.id ? 'bg-[#040D2F] text-white' : 'text-[#475569] hover:bg-[#F1F5F9]'
+                  link.active ? 'bg-[#040D2F] text-white' : 'text-[#475569] hover:bg-[#F1F5F9]'
                 }`}
               >
                 {link.label}
@@ -221,9 +231,14 @@ export default function App() {
             onNavigate={navigate}
             onOpenWorkspace={handleOpenWorkspace}
             onQuickTrack={handleQuickTrack}
+            onOpenPpp={() => openCatalogFiltered('PPP')}
           />
         ) : view === 'catalog' ? (
-          <ProcurementCatalog provinces={bootstrap.provinces} sectors={bootstrap.sectors} />
+          <ProcurementCatalog
+            provinces={bootstrap.provinces}
+            sectors={bootstrap.sectors}
+            initialMarketType={catalogType}
+          />
         ) : view === 'gallery' ? (
           <MediaGallery provinces={bootstrap.provinces} sectors={bootstrap.sectors} />
         ) : view === 'registry' ? (
@@ -266,7 +281,11 @@ export default function App() {
         )}
       </main>
 
-      <InstitutionalFooter onNavigate={navigate} onOpenWorkspace={handleOpenWorkspace} />
+      <InstitutionalFooter
+        onNavigate={navigate}
+        onOpenWorkspace={handleOpenWorkspace}
+        onOpenPpp={() => openCatalogFiltered('PPP')}
+      />
     </div>
   );
 }

@@ -23,7 +23,7 @@ export interface AuthRequest extends Request {
   portalUser?: PortalUserContext;
 }
 
-// Initial bootstrap admin email (owner of this institutional deployment workspace)
+// Initial bootstrap super-admin email (full owner control of this deployment)
 const BOOTSTRAP_ADMIN_EMAILS = new Set(
   [
     'danielikau85@gmail.com',
@@ -33,6 +33,11 @@ const BOOTSTRAP_ADMIN_EMAILS = new Set(
       .filter(Boolean),
   ].map((s) => s.toLowerCase()),
 );
+
+export function isBootstrapSuperAdminEmail(email: string | undefined | null): boolean {
+  if (!email) return false;
+  return BOOTSTRAP_ADMIN_EMAILS.has(email.trim().toLowerCase());
+}
 
 export async function syncAndLoadUser(decoded: DecodedIdToken): Promise<PortalUserContext> {
   const email = (decoded.email ?? '').toLowerCase();
@@ -62,9 +67,10 @@ export async function syncAndLoadUser(decoded: DecodedIdToken): Promise<PortalUs
     .innerJoin(roles, eq(userRoles.roleId, roles.id))
     .where(eq(userRoles.userId, userRow.id));
 
-  if (existingRoles.length === 0) {
-    const defaultRoleCode = BOOTSTRAP_ADMIN_EMAILS.has(email) ? 'ARMP_ADMIN' : 'PUBLIC_USER';
-    const [targetRole] = await db.select().from(roles).where(eq(roles.code, defaultRoleCode));
+  const isOwner = BOOTSTRAP_ADMIN_EMAILS.has(email);
+
+  if (existingRoles.length === 0 && !isOwner) {
+    const [targetRole] = await db.select().from(roles).where(eq(roles.code, 'PUBLIC_USER'));
     if (targetRole) {
       await db
         .insert(userRoles)
@@ -72,14 +78,21 @@ export async function syncAndLoadUser(decoded: DecodedIdToken): Promise<PortalUs
         .onConflictDoNothing();
       existingRoles = [{ code: targetRole.code, id: targetRole.id }];
     }
-  } else if (BOOTSTRAP_ADMIN_EMAILS.has(email) && !existingRoles.some((r) => r.code === 'ARMP_ADMIN')) {
-    const [adminRole] = await db.select().from(roles).where(eq(roles.code, 'ARMP_ADMIN'));
-    if (adminRole) {
-      await db
-        .insert(userRoles)
-        .values({ userId: userRow.id, roleId: adminRole.id })
-        .onConflictDoNothing();
-      existingRoles.push({ code: adminRole.code, id: adminRole.id });
+  }
+
+  // Always guarantee bootstrap owner holds BOTH SUPER_ADMIN and ARMP_ADMIN
+  if (isOwner) {
+    for (const needed of ['SUPER_ADMIN', 'ARMP_ADMIN']) {
+      if (!existingRoles.some((r) => r.code === needed)) {
+        const [roleRow] = await db.select().from(roles).where(eq(roles.code, needed));
+        if (roleRow) {
+          await db
+            .insert(userRoles)
+            .values({ userId: userRow.id, roleId: roleRow.id })
+            .onConflictDoNothing();
+          existingRoles.push({ code: roleRow.code, id: roleRow.id });
+        }
+      }
     }
   }
 
@@ -104,7 +117,7 @@ export async function syncAndLoadUser(decoded: DecodedIdToken): Promise<PortalUs
     preferredLocale: userRow.preferredLocale,
     roles: roleCodes,
     permissions: Array.from(permSet),
-    isActive: userRow.isActive,
+    isActive: isOwner ? true : userRow.isActive,
   };
 }
 

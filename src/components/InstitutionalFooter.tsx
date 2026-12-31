@@ -4,9 +4,10 @@ import type { AppView } from '../types.ts';
 interface InstitutionalFooterProps {
   onNavigate: (view: AppView) => void;
   onOpenWorkspace: () => void;
+  onOpenPpp?: () => void;
 }
 
-export function InstitutionalFooter({ onNavigate, onOpenWorkspace }: InstitutionalFooterProps) {
+export function InstitutionalFooter({ onNavigate, onOpenWorkspace, onOpenPpp }: InstitutionalFooterProps) {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -137,6 +138,7 @@ export function InstitutionalFooter({ onNavigate, onOpenWorkspace }: Institution
               </li>
               {[
                 { label: 'Marchés publics', action: () => onNavigate('catalog') },
+                { label: 'Partenariats Public-Privé', action: () => (onOpenPpp ? onOpenPpp() : onNavigate('catalog')) },
                 { label: 'Déclarations', action: onOpenWorkspace },
                 { label: 'Registre', action: () => onNavigate('registry') },
                 { label: 'Galerie', action: () => onNavigate('gallery') },

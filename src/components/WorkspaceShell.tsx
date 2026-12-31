@@ -1252,25 +1252,115 @@ export function WorkspaceShell({ user, provinces, sectors, onSignOut, onUserUpda
                 </div>
               </div>
 
-              {/* Users */}
+              {/* Users & Access Control */}
               <div className="bg-white border border-[#E2E6EC] rounded-xl p-6 overflow-x-auto space-y-3">
-                <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans">Utilisateurs enregistrés ({adminData.users?.length ?? 0})</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[#0F1C2E] font-sans">
+                    Utilisateurs & contrôle des accès ({adminData.users?.length ?? 0})
+                  </h3>
+                  {user.roles.includes('SUPER_ADMIN') && (
+                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#040D2F] bg-[#F2C94C]/35 px-2.5 py-1 rounded-full">
+                      Contrôle total Super Admin actif
+                    </span>
+                  )}
+                </div>
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-[#E2E6EC] text-[#475569]">
                       <th className="py-2 pr-3">Utilisateur</th>
                       <th className="py-2 pr-3">Rôles actifs</th>
-                      <th className="py-2">Dernière connexion</th>
+                      <th className="py-2 pr-3">Statut</th>
+                      <th className="py-2 pr-3">Dernière connexion</th>
+                      {user.roles.includes('SUPER_ADMIN') && <th className="py-2 text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E6EC]">
-                    {(adminData.users ?? []).map((u: any) => (
-                      <tr key={u.id}>
-                        <td className="py-2 pr-3 font-medium text-[#0F1C2E]">{u.fullName || '—'} · {u.email}</td>
-                        <td className="py-2 pr-3 text-[#143A68]">{(u.roles ?? []).map((rc: string) => ROLE_LABELS[rc] ?? rc).join(', ')}</td>
-                        <td className="py-2 font-mono text-[#64748B]">{formatDateTimeFr(u.lastLoginAt)}</td>
-                      </tr>
-                    ))}
+                    {(adminData.users ?? []).map((u: any) => {
+                      const isOwnerRow = String(u.email || '').toLowerCase() === 'danielikau85@gmail.com';
+                      const isSuperAdmin = user.roles.includes('SUPER_ADMIN');
+                      return (
+                        <tr key={u.id}>
+                          <td className="py-2.5 pr-3 font-medium text-[#0F1C2E]">
+                            {u.fullName || '—'} · {u.email}
+                          </td>
+                          <td className="py-2.5 pr-3 text-[#143A68]">
+                            {(u.roles ?? []).map((rc: string) => ROLE_LABELS[rc] ?? rc).join(', ')}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`font-semibold ${
+                                u.isActive ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              {u.isActive ? 'Actif' : 'Désactivé'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-[#64748B] whitespace-nowrap">
+                            {formatDateTimeFr(u.lastLoginAt)}
+                          </td>
+                          {isSuperAdmin && (
+                            <td className="py-2.5 text-right whitespace-nowrap space-x-2">
+                              <select
+                                aria-label={`Attribuer un rôle à ${u.email}`}
+                                defaultValue=""
+                                disabled={isOwnerRow}
+                                onChange={async (e) => {
+                                  const nextRole = e.target.value;
+                                  e.target.value = '';
+                                  if (!nextRole) return;
+                                  try {
+                                    const res = await authFetch(`/api/admin/users/${u.id}/roles`, {
+                                      method: 'POST',
+                                      body: JSON.stringify({ roleCodes: [nextRole] }),
+                                    });
+                                    const json = await res.json();
+                                    if (!res.ok) throw new Error(json.error || 'Échec');
+                                    showMsg('ok', `Rôle mis à jour pour ${u.email}.`);
+                                    await loadWorkspaceData();
+                                  } catch (err: any) {
+                                    showMsg('err', err.message);
+                                  }
+                                }}
+                                className="px-2 py-1 text-[11px] bg-[#F8F9FB] border border-[#CBD5E1] rounded disabled:opacity-50"
+                              >
+                                <option value="">Changer rôle…</option>
+                                {(adminData.roles ?? []).map((r: any) => (
+                                  <option key={r.code} value={r.code}>
+                                    {ROLE_LABELS[r.code] ?? r.label ?? r.code}
+                                  </option>
+                                ))}
+                              </select>
+                              {!isOwnerRow && u.id !== user.id && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      const res = await authFetch(`/api/admin/users/${u.id}/status`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ isActive: !u.isActive }),
+                                      });
+                                      const json = await res.json();
+                                      if (!res.ok) throw new Error(json.error || 'Échec');
+                                      showMsg('ok', `Compte ${u.email} ${!u.isActive ? 'réactivé' : 'désactivé'}.`);
+                                      await loadWorkspaceData();
+                                    } catch (err: any) {
+                                      showMsg('err', err.message);
+                                    }
+                                  }}
+                                  className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                                    u.isActive
+                                      ? 'text-red-700 border border-red-200 hover:bg-red-50'
+                                      : 'text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  {u.isActive ? 'Désactiver' : 'Activer'}
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

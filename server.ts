@@ -45,6 +45,7 @@ import { registerModernizationRoutes } from './server-modernization.ts';
 import {
   hasRole,
   isAuditorOnly,
+  isBootstrapSuperAdminEmail,
   isDecisionRole,
   isStaffRole,
   requireAnyRole,
@@ -57,17 +58,48 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '4mb' }));
 
-// Security headers baseline
-app.use((_req, res, next) => {
+// Security headers baseline (iframe-compatible & Firebase Auth popup-safe)
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (isHttps || process.env['NODE_ENV'] === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
-// Simple bounded in-memory rate limiter for public write endpoints
+// Block direct requests to dotfiles or server source paths
+app.use((req, res, next) => {
+  const p = req.path.toLowerCase();
+  if (
+    p.includes('/.env') ||
+    p.includes('/.git') ||
+    p === '/server.ts' ||
+    p === '/server-modernization.ts' ||
+    p.startsWith('/src/db/') ||
+    p.startsWith('/src/middleware/')
+  ) {
+    res.status(404).end();
+    return;
+  }
+  next();
+});
+
+// Simple bounded in-memory rate limiter with automatic expiry sweep
 const rateBucket = new Map<string, { count: number; resetAt: number }>();
+const MAX_RATE_KEYS = 5000;
 function checkRateLimit(key: string, maxPerMin: number): boolean {
   const now = Date.now();
+  if (rateBucket.size > MAX_RATE_KEYS) {
+    for (const [k, v] of rateBucket.entries()) {
+      if (now > v.resetAt) rateBucket.delete(k);
+    }
+    if (rateBucket.size > MAX_RATE_KEYS) rateBucket.clear();
+  }
   const entry = rateBucket.get(key);
   if (!entry || now > entry.resetAt) {
     rateBucket.set(key, { count: 1, resetAt: now + 60_000 });
@@ -77,6 +109,21 @@ function checkRateLimit(key: string, maxPerMin: number): boolean {
   entry.count += 1;
   return true;
 }
+
+// Public minimal health check (zero secrets, zero internal host/DB details)
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Rate limit public TRACK lookup to discourage bulk enumeration
+app.use('/api/public/track', (req, res, next) => {
+  const key = req.ip ?? 'anon';
+  if (!checkRateLimit(`track:${key}`, 60)) {
+    res.status(429).json({ error: 'Trop de vérifications successives. Patientez une minute.' });
+    return;
+  }
+  next();
+});
 
 // Helper: lazy seed on first API call (no eager startup DB probe)
 app.use('/api', async (_req, _res, next) => {
@@ -2068,8 +2115,35 @@ app.post('/api/admin/users/:id/roles', requireAuth, requireAnyRole(['ARMP_ADMIN'
     res.status(400).json({ error: 'Rôles invalides.' });
     return;
   }
+  const [targetUser] = await db.select().from(users).where(eq(users.id, userId));
+  if (!targetUser) {
+    res.status(404).json({ error: 'Utilisateur introuvable.' });
+    return;
+  }
+  const callerIsSuper = hasRole(req.portalUser, 'SUPER_ADMIN');
+  const nextRoles = new Set(parsed.data.roleCodes);
+
+  // Protect bootstrap owner Super Admin account from demotion
+  if (isBootstrapSuperAdminEmail(targetUser.email)) {
+    nextRoles.add('SUPER_ADMIN');
+    nextRoles.add('ARMP_ADMIN');
+  }
+  // Only a SUPER_ADMIN can grant or revoke SUPER_ADMIN privileges
+  if (!callerIsSuper) {
+    const currentRoles = await db
+      .select({ code: roles.code })
+      .from(userRoles)
+      .innerJoin(roles, eq(userRoles.roleId, roles.id))
+      .where(eq(userRoles.userId, userId));
+    const hadSuper = currentRoles.some((r) => r.code === 'SUPER_ADMIN');
+    if (hadSuper || nextRoles.has('SUPER_ADMIN')) {
+      res.status(403).json({ error: 'Seul un Super Administrateur peut gérer le rôle SUPER_ADMIN.' });
+      return;
+    }
+  }
+
   const allRoles = await db.select().from(roles);
-  const validRoleIds = allRoles.filter((r) => parsed.data.roleCodes.includes(r.code)).map((r) => r.id);
+  const validRoleIds = allRoles.filter((r) => nextRoles.has(r.code)).map((r) => r.id);
   if (validRoleIds.length === 0) {
     res.status(400).json({ error: 'Aucun rôle valide fourni.' });
     return;
@@ -2087,7 +2161,38 @@ app.post('/api/admin/users/:id/roles', requireAuth, requireAnyRole(['ARMP_ADMIN'
     action: 'USER_ROLES_UPDATED',
     entityType: 'users',
     entityId: userId,
-    metadata: { roleCodes: parsed.data.roleCodes, provinceId: parsed.data.provinceId ?? null },
+    metadata: { roleCodes: Array.from(nextRoles), provinceId: parsed.data.provinceId ?? null },
+  });
+  res.json({ ok: true });
+});
+
+app.patch('/api/admin/users/:id/status', requireAuth, requireAnyRole(['SUPER_ADMIN']), async (req: AuthRequest, res) => {
+  const userId = Number(req.params.id);
+  const parsed = z.object({ isActive: z.boolean() }).safeParse(req.body);
+  if (!Number.isFinite(userId) || !parsed.success) {
+    res.status(400).json({ error: 'Paramètres invalides.' });
+    return;
+  }
+  const [targetUser] = await db.select().from(users).where(eq(users.id, userId));
+  if (!targetUser) {
+    res.status(404).json({ error: 'Utilisateur introuvable.' });
+    return;
+  }
+  if (isBootstrapSuperAdminEmail(targetUser.email) && !parsed.data.isActive) {
+    res.status(403).json({ error: 'Le compte Super Administrateur principal ne peut pas être désactivé.' });
+    return;
+  }
+  if (targetUser.id === req.portalUser!.id && !parsed.data.isActive) {
+    res.status(403).json({ error: 'Vous ne pouvez pas désactiver votre propre compte actif.' });
+    return;
+  }
+  await db.update(users).set({ isActive: parsed.data.isActive }).where(eq(users.id, userId));
+  await writeAudit({
+    actorUserId: req.portalUser!.id,
+    actorEmail: req.portalUser!.email,
+    action: parsed.data.isActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+    entityType: 'users',
+    entityId: userId,
   });
   res.json({ ok: true });
 });
@@ -2181,6 +2286,18 @@ app.post('/api/admin/publications', requireAuth, requireAnyRole(['ARMP_ADMIN', '
 // Mount additive modernization routes (photothèque, carrousel, catalogue, dashboard-v2, curation imports, receipts)
 registerModernizationRoutes(app);
 
+// Explicit JSON 404 for unknown /api/* routes (prevents returning HTML SPA fallback on API paths)
+app.use('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'Point de terminaison introuvable.' });
+});
+
+// Safe global error handler (never leaks stack traces, SQL queries, or secrets)
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled API error:', err);
+  if (res.headersSent) return;
+  res.status(500).json({ error: 'Une erreur interne est survenue.' });
+});
+
 // ============================================================
 // VITE MIDDLEWARE (DEV) & STATIC SERVING (PROD)
 // ============================================================
@@ -2198,7 +2315,7 @@ async function startServer() {
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+      app.use(express.static(distPath, { dotfiles: 'deny', index: 'index.html', maxAge: '1h' }));
       app.get('*', (_req, res) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });

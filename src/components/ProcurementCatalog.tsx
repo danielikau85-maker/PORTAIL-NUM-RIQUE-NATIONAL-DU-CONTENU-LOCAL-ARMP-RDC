@@ -11,11 +11,12 @@ import type { CatalogItem, Province, Sector } from '../types.ts';
 interface ProcurementCatalogProps {
   provinces: Province[];
   sectors: Sector[];
+  initialMarketType?: string;
 }
 
-export function ProcurementCatalog({ provinces, sectors }: ProcurementCatalogProps) {
+export function ProcurementCatalog({ provinces, sectors, initialMarketType = '' }: ProcurementCatalogProps) {
   const [q, setQ] = useState('');
-  const [marketType, setMarketType] = useState('');
+  const [marketType, setMarketType] = useState(initialMarketType);
   const [documentedStatus, setDocumentedStatus] = useState('');
   const [provinceId, setProvinceId] = useState('');
   const [sectorId, setSectorId] = useState('');
@@ -23,6 +24,10 @@ export function ProcurementCatalog({ provinces, sectors }: ProcurementCatalogPro
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setMarketType(initialMarketType);
+  }, [initialMarketType]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -41,7 +46,7 @@ export function ProcurementCatalog({ provinces, sectors }: ProcurementCatalogPro
       const json = await res.json();
       setItems(json.items ?? []);
     } catch {
-      setError('Impossible de charger le catalogue des marchés publics.');
+      setError('Impossible de charger le catalogue des marchés publics et PPP.');
     } finally {
       setLoading(false);
     }
@@ -66,16 +71,40 @@ export function ProcurementCatalog({ provinces, sectors }: ProcurementCatalogPro
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="border-b border-[#E2E6EC] pb-6 space-y-2 max-w-3xl">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B48228]">
-          Transparence de la commande publique
-        </p>
-        <h1 className="text-3xl font-serif font-semibold text-[#0F1C2E]">
-          Catalogue national des marchés publics et contrats publiés
-        </h1>
-        <p className="text-sm text-[#475569] leading-relaxed">
-          Consultation structurée distinguant strictement les avis d’appel d’offres, attributions, contrats signés, exécutions, avenants, procès-verbaux, projets PPP, rapports et décisions. Aucun montant n’est estimé ni extrapolé : les montants absents des sources publiées apparaissent sous la mention « Non publié ».
-        </p>
+      <div className="border-b border-[#E2E6EC] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+        <div className="space-y-2 max-w-3xl">
+          <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#B48228]">
+            <span className="w-[3px] h-4 bg-[#F2C94C] rounded-full" />
+            Transparence de la commande publique & des PPP
+          </p>
+          <h1 className="text-3xl font-sans font-bold tracking-tight text-[#040D2F]">
+            Marchés publics & Partenariats Public-Privé (PPP)
+          </h1>
+          <p className="text-sm text-[#475569] leading-relaxed">
+            Consultation structurée distinguant strictement les avis d’appel d’offres, attributions, contrats signés, exécutions, avenants, procès-verbaux, contrats PPP, rapports et décisions. Aucun montant n’est estimé ni extrapolé : les montants absents des sources publiées apparaissent sous la mention « Non publié ».
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 bg-[#EAECEF] rounded-full self-start lg:self-auto shrink-0">
+          {[
+            { id: '', label: 'Tous' },
+            { id: 'TRAVAUX', label: 'Travaux' },
+            { id: 'PPP', label: 'PPP' },
+          ].map((tab) => (
+            <button
+              key={tab.id || 'all'}
+              type="button"
+              onClick={() => setMarketType(tab.id)}
+              className={`px-4 py-2 text-xs font-bold uppercase tracking-[0.06em] rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                marketType === tab.id
+                  ? 'bg-[#040D2F] text-white'
+                  : 'text-[#475569] hover:text-[#040D2F]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Advanced Filter Bar */}

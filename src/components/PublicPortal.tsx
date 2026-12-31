@@ -29,6 +29,7 @@ interface PublicPortalProps {
   onNavigate: (view: AppView) => void;
   onOpenWorkspace: () => void;
   onQuickTrack: (ref: string) => void;
+  onOpenPpp: () => void;
 }
 
 const PUB_TABS = [
@@ -41,7 +42,7 @@ const PUB_TABS = [
   { code: 'VIDEO_SPOT', label: 'Spots média' },
 ];
 
-export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack }: PublicPortalProps) {
+export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack, onOpenPpp }: PublicPortalProps) {
   const [pubFilter, setPubFilter] = useState('ALL');
   const [expandedPubId, setExpandedPubId] = useState<number | null>(null);
   const [trackInput, setTrackInput] = useState('');
@@ -190,9 +191,15 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack }
                   </button>
                   <button
                     onClick={() => onNavigate('catalog')}
-                    className="inline-flex items-center gap-2 px-6 py-3 text-[12px] font-bold uppercase tracking-[0.08em] text-white border border-white/30 hover:border-[#F2C94C] hover:text-[#F2C94C] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-3 text-[12px] font-bold uppercase tracking-[0.08em] text-white border border-white/30 hover:border-[#F2C94C] hover:text-[#F2C94C] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Marchés publics
+                  </button>
+                  <button
+                    onClick={onOpenPpp}
+                    className="inline-flex items-center gap-2 px-5 py-3 text-[12px] font-bold uppercase tracking-[0.08em] text-[#F2C94C] border border-[#F2C94C]/60 hover:bg-[#F2C94C] hover:text-[#040D2F] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Partenariat Public-Privé
                   </button>
                 </div>
 
@@ -234,10 +241,10 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack }
               onMouseLeave={() => setIsPaused(false)}
             >
               <img
-                src={currentSlide?.imageUrl || '/assets/armp/armp_edit_provincial_2026_11.jpg'}
-                alt={currentSlide?.title || 'Activité officielle de l’ARMP RDC'}
+                src={currentSlide?.imageUrl || '/assets/armp/armp_pm_suminwa_2026_04_1.png'}
+                alt={currentSlide?.title || 'S.E. Madame Judith Suminwa Tuluka et la Direction Générale de l’ARMP RDC'}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center transition-opacity duration-500"
+                className="w-full h-full object-cover object-top transition-opacity duration-500"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#040D2F]/95 via-[#040D2F]/35 to-transparent" />
 
@@ -461,19 +468,27 @@ export function PublicPortal({ data, onNavigate, onOpenWorkspace, onQuickTrack }
             <div className="space-y-2">
               <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#B48228]">
                 <span className="w-[3px] h-4 bg-[#F2C94C] rounded-full" />
-                Commande publique documentée
+                Commande publique & Partenariats Public-Privé
               </p>
               <h2 className="text-2xl sm:text-3xl font-sans font-bold tracking-tight text-[#040D2F]">
-                Derniers marchés et contrats publiés
+                Derniers marchés publics et contrats PPP publiés
               </h2>
             </div>
-            <button
-              onClick={() => onNavigate('catalog')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white bg-[#040D2F] hover:bg-[#F2C94C] hover:text-[#040D2F] rounded-full transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
-            >
-              Tout le catalogue
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+              <button
+                onClick={onOpenPpp}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#040D2F] border border-[#040D2F] hover:bg-[#F2C94C] hover:border-[#F2C94C] rounded-full transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Voir les PPP
+              </button>
+              <button
+                onClick={() => onNavigate('catalog')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-white bg-[#040D2F] hover:bg-[#F2C94C] hover:text-[#040D2F] rounded-full transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Tout le catalogue
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="bg-white border border-[#E2E6EC] rounded-2xl overflow-hidden divide-y divide-[#E2E6EC] shadow-sm">
